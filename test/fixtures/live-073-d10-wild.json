@@ -1,0 +1,102 @@
+{
+  "source": "slot 384 live read trade inspect and post-stop network inspect; upgrade list abbreviated, observable fields unchanged",
+  "trade": {
+    "store_state": 1,
+    "cash": 521,
+    "readiness": {
+      "bell_locked": false,
+      "interaction_blocked": false,
+      "dialogue_flow_pending": false,
+      "counter_goods_complete": true,
+      "can_greet": true,
+      "can_close_trade": true,
+      "negotiation_open": false,
+      "can_arrange": true,
+      "wait_reason": "ready"
+    },
+    "customer_id": "customer:-1876203436",
+    "arrived": true,
+    "greeting_started": true,
+    "customer_name": "乔·王尔德",
+    "intent": "DIALOGUE",
+    "observed_customer_speech": [
+      "你好！有一阵子没你的消息了。",
+      "杰克逊博士也告诉我，你同样没有去拜访过他。",
+      "友好提醒一下：要是需要帮助，随时可以来找我们。",
+      "来看看我为你准备的东西吧。"
+    ],
+    "dialogue_active": false,
+    "can_dismiss": true,
+    "goods": []
+  },
+  "network": {
+    "available": true,
+    "source": "current_native_network_tab_slots_and_selected_detail",
+    "tab_index": 0,
+    "tabs": [
+      {
+        "index": 0,
+        "label": "基础"
+      }
+    ],
+    "upgrades": [
+      {
+        "upgrade_id": "WATER_TRADER",
+        "title": "水资源交易",
+        "category": "水商",
+        "cost": 300,
+        "unlocked": true,
+        "selected": false,
+        "repeatable": false,
+        "prerequisites_met": true,
+        "ready": false,
+        "cooldown_remaining": 0,
+        "affordable": true
+      },
+      {
+        "upgrade_id": "VENDING_FOUNTAIN",
+        "title": "自动售水机",
+        "category": "店铺",
+        "cost": 1200,
+        "unlocked": false,
+        "selected": false,
+        "repeatable": false,
+        "prerequisites_met": true,
+        "ready": true,
+        "cooldown_remaining": 0,
+        "affordable": false
+      }
+    ],
+    "selected": {
+      "upgrade_id": null,
+      "title": "",
+      "category": "",
+      "description": "",
+      "cooldown_text": null,
+      "message": null,
+      "price_text": null,
+      "can_purchase": false
+    },
+    "cash": 521,
+    "favor": 75,
+    "cash_text": "521",
+    "favor_text": "75",
+    "quote_id": null,
+    "quote": null,
+    "phone": {
+      "open": false,
+      "contacts": [],
+      "status_text": null,
+      "number_display": null
+    },
+    "permits": {
+      "source": "native_current_player_permit_entitlements_PermitHelper",
+      "firearm_i": false,
+      "firearm_ii": false,
+      "firearm_iii": false,
+      "semantics": "currently_held_entitlement_separate_from_network_purchase_and_future_issue_requirements"
+    },
+    "payment_order": "native_favor_first_then_cash",
+    "hidden_definitions_read": false
+  }
+}

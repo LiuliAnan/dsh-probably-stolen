@@ -1,0 +1,410 @@
+{
+  "origin": "0.5.5 slot 379 D7; native single staged kit quote with part of front counter occluded; selected keys only",
+  "views": [
+    {
+      "customer_id": "customer:889503452",
+      "customer_name": "供货商",
+      "intent": "SELL",
+      "cash": 649,
+      "containers": {
+        "stock": "container:a17b192c5671479f9eb4c76b71815467:2",
+        "front": "container:a17b192c5671479f9eb4c76b71815467:67",
+        "back": "container:a17b192c5671479f9eb4c76b71815467:29"
+      },
+      "readiness": {
+        "bell_locked": false,
+        "interaction_blocked": false,
+        "dialogue_flow_pending": false,
+        "counter_goods_complete": true,
+        "can_greet": true,
+        "can_close_trade": true,
+        "negotiation_open": false,
+        "can_arrange": true,
+        "wait_reason": "ready"
+      },
+      "goods": [
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:956",
+          "label": "报纸",
+          "count": 1,
+          "side": "front",
+          "owned": true,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:956@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1041",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1041@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1040",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1040@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1039",
+          "label": "能量电池",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1039@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1038",
+          "label": "模组提取器（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1038@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1037",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1037@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1036",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1036@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1035",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1035@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1034",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1034@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1033",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1033@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1032",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1032@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1031",
+          "label": "水罐",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1031@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1030",
+          "label": "滤水器",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1030@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1029",
+          "label": "滤水器",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1029@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1028",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1028@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1027",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1027@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1026",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1026@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1025",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1025@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1024",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1024@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1023",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1023@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1022",
+          "label": "韧棉织物",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1022@1"
+        }
+      ],
+      "dialogue_active": false,
+      "negotiation_texts": [],
+      "primary": {
+        "available": false,
+        "label": null
+      }
+    },
+    {
+      "customer_id": "customer:889503452",
+      "customer_name": "供货商",
+      "intent": "SELL",
+      "cash": 649,
+      "containers": {
+        "stock": "container:a17b192c5671479f9eb4c76b71815467:2",
+        "front": "container:a17b192c5671479f9eb4c76b71815467:67",
+        "back": "container:a17b192c5671479f9eb4c76b71815467:29"
+      },
+      "readiness": {
+        "bell_locked": false,
+        "interaction_blocked": false,
+        "dialogue_flow_pending": false,
+        "counter_goods_complete": false,
+        "can_greet": true,
+        "can_close_trade": true,
+        "negotiation_open": true,
+        "can_arrange": true,
+        "wait_reason": "ready"
+      },
+      "goods": [
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:956",
+          "label": "报纸",
+          "count": 1,
+          "side": "front",
+          "owned": true,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:956@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1041",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1041@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1040",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1040@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1039",
+          "label": "能量电池",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1039@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1038",
+          "label": "模组提取器（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1038@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1037",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1037@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1035",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1035@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1034",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1034@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1033",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1033@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1032",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1032@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1031",
+          "label": "水罐",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1031@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1029",
+          "label": "滤水器",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1029@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1028",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1028@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1027",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1027@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1026",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1026@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1025",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1025@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1024",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1024@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1023",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1023@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1022",
+          "label": "韧棉织物",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1022@1"
+        },
+        {
+          "item_id": "instance:a17b192c5671479f9eb4c76b71815467:1036",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "back",
+          "owned": false,
+          "item_token": "instance:a17b192c5671479f9eb4c76b71815467:1036@2",
+          "offer": 41,
+          "refusal": null,
+          "source": "native_counter_negotiation_UI"
+        }
+      ],
+      "dialogue_active": false,
+      "negotiation_texts": [
+        "出售",
+        "水质检测试剂盒",
+        "41<sprite name=\"c\" tint=1 >",
+        "市场与商人",
+        "-供货商加价 (+50%)",
+        "-受日用品救济行动影响，日用品的市场价格发生了变动 (-40%)",
+        "-受轻微缺水影响，净水用品的市场价格发生了变动 (+25%)",
+        "你的资金",
+        "649<sprite name=\"c\" tint=1 >",
+        "总计",
+        "41<sprite name=\"c\" tint=1 >",
+        "购买1物品",
+        "供货商"
+      ],
+      "primary": {
+        "available": true,
+        "label": "购买1物品"
+      }
+    }
+  ]
+}

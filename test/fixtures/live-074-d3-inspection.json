@@ -1,0 +1,50 @@
+{
+  "source": "slot 385 live read trade inspect and exact visible sole consent choice",
+  "trade": {
+    "store_state": 1,
+    "cash": 617,
+    "readiness": {
+      "bell_locked": false,
+      "interaction_blocked": false,
+      "dialogue_flow_pending": true,
+      "counter_goods_complete": true,
+      "can_greet": true,
+      "can_close_trade": true,
+      "negotiation_open": false,
+      "can_arrange": true,
+      "wait_reason": "native_dialogue_and_scheduled_effects"
+    },
+    "customer_id": "customer:-1232025668",
+    "arrived": true,
+    "greeting_started": true,
+    "customer_name": "治安部盘查员",
+    "intent": "INSPECTION",
+    "observed_customer_speech": [
+      "你展示柜里放的是赃物！",
+      "让开，我要进行全面检查。",
+      "打开货舱门，然后退一边去。"
+    ],
+    "dialogue_active": false,
+    "can_dismiss": false,
+    "goods": [
+      {
+        "item_id": "instance:15e96c6258c046f4a24475976dee5e95:389",
+        "label": "报纸",
+        "count": 1,
+        "side": "front",
+        "owned": true,
+        "item_token": "instance:15e96c6258c046f4a24475976dee5e95:389@1"
+      }
+    ]
+  },
+  "choices": [
+    {
+      "id": "button:51628",
+      "target_handle": "visible_object:51628",
+      "label": "[接受盘查。]",
+      "input": "click",
+      "screen_x": 0.6289844,
+      "screen_y": 0.372222215
+    }
+  ]
+}

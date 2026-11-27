@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "basic_per_100ml": 5,
+  "fine_per_100ml": 7,
+  "pure_per_100ml": 9,
+  "minimum_contribution": 8,
+  "processing_per_100ml": 1,
+  "estimated_strip_cost": 4,
+  "estimated_night_energy": 4,
+  "equipment_cap": 288,
+  "raw_daily_cap": 16,
+  "staple_offer_cap": 20,
+  "basic_surplus_per_100ml": 6,
+  "basic_liquidity_buffer": 80
+}

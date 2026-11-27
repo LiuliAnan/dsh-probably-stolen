@@ -1,0 +1,11 @@
+- insert:
+    - id: dsh-probably-stolen
+      name: dsh-probably-stolen
+    - id: pawnshop-skills
+      name: '@deepseek-ai/dsh-skill-filesystem'
+      inject: [pawnshopPaths]
+      config:
+        providerName: pawnshop-bundled
+        includeDefaultRoots: false
+        bundledSkillDir: !!js ctx.pawnshopPaths.skills
+        watch: false

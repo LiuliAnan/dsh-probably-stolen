@@ -1,0 +1,108 @@
+{
+  "pending": {
+    "customer_id": "customer:-733089596",
+    "customer_name": "乔·王尔德",
+    "intent": "DIALOGUE",
+    "arrived": true,
+    "greeting_started": true,
+    "cash": 568,
+    "observed_customer_speech": [
+      "你好！有一阵子没你的消息了。",
+      "杰克逊博士也告诉我，你同样没有去拜访过他。",
+      "友好提醒一下：要是需要帮助，随时可以来找我们。",
+      "来看看我为你准备的东西吧。"
+    ],
+    "can_dismiss": true,
+    "dialogue_active": false,
+    "store_state": 1,
+    "readiness": {
+      "bell_locked": false,
+      "interaction_blocked": false,
+      "dialogue_flow_pending": true,
+      "counter_goods_complete": true,
+      "can_greet": true,
+      "can_close_trade": true,
+      "negotiation_open": false,
+      "can_arrange": true,
+      "wait_reason": "native_dialogue_and_scheduled_effects"
+    },
+    "goods": [
+      {
+        "item_id": "instance:68f8f6b566ae4627ab9fd714ad679986:1715",
+        "label": "报纸",
+        "count": 1,
+        "side": "front",
+        "owned": true,
+        "item_token": "instance:68f8f6b566ae4627ab9fd714ad679986:1715@1"
+      }
+    ]
+  },
+  "ready": {
+    "customer_id": "customer:-733089596",
+    "customer_name": "乔·王尔德",
+    "intent": "DIALOGUE",
+    "arrived": true,
+    "greeting_started": true,
+    "cash": 568,
+    "observed_customer_speech": [
+      "你好！有一阵子没你的消息了。",
+      "杰克逊博士也告诉我，你同样没有去拜访过他。",
+      "友好提醒一下：要是需要帮助，随时可以来找我们。",
+      "来看看我为你准备的东西吧。"
+    ],
+    "can_dismiss": true,
+    "dialogue_active": false,
+    "store_state": 1,
+    "readiness": {
+      "bell_locked": false,
+      "interaction_blocked": false,
+      "dialogue_flow_pending": false,
+      "counter_goods_complete": true,
+      "can_greet": true,
+      "can_close_trade": true,
+      "negotiation_open": false,
+      "can_arrange": true,
+      "wait_reason": "ready"
+    },
+    "goods": []
+  },
+  "panel": {
+    "available": true,
+    "source": "current_native_network_tab_slots_and_selected_detail",
+    "cash": 568,
+    "favor": 106,
+    "quote_id": null,
+    "quote": null,
+    "phone": {
+      "open": false,
+      "contacts": [],
+      "status_text": null,
+      "number_display": null
+    },
+    "selected": {
+      "upgrade_id": null,
+      "title": "",
+      "category": "",
+      "description": "",
+      "cooldown_text": null,
+      "message": null,
+      "price_text": null,
+      "can_purchase": false
+    },
+    "upgrades": [
+      {
+        "upgrade_id": "WATER_TRADER",
+        "title": "水资源交易",
+        "category": "水商",
+        "cost": 300,
+        "unlocked": true,
+        "selected": false,
+        "repeatable": false,
+        "prerequisites_met": true,
+        "ready": false,
+        "cooldown_remaining": 0,
+        "affordable": true
+      }
+    ]
+  }
+}

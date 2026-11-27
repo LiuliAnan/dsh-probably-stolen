@@ -1,0 +1,77 @@
+{
+  "origin": "D:\\CodexArtifacts\\APIbridge\\s4-integration-20261115\\1794717692788700500-vending.inspect.json",
+  "data": {
+    "item_id": "instance:c26c99e170124b8091c680cb2a97a2ef:428",
+    "cash_stored": 61,
+    "sale_drive": "normal_late_nightly_cycle",
+    "window_open": false,
+    "condition_checks": [
+      {
+        "check": "power_source_present",
+        "value": true
+      },
+      {
+        "check": "native_can_supply_whole_cycle",
+        "value": true
+      }
+    ],
+    "containers": [
+      {
+        "container_id": "container:c26c99e170124b8091c680cb2a97a2ef:429",
+        "kind": "slot",
+        "panel_index": 0,
+        "native_role": "power",
+        "role": "power",
+        "members": [
+          "instance:c26c99e170124b8091c680cb2a97a2ef:76"
+        ],
+        "content_complete": true,
+        "action_exposed": false
+      },
+      {
+        "container_id": "container:c26c99e170124b8091c680cb2a97a2ef:430",
+        "kind": "slot",
+        "panel_index": 1,
+        "native_role": "base_water",
+        "role": "base_water",
+        "members": [],
+        "content_complete": true,
+        "action_exposed": false
+      },
+      {
+        "container_id": "container:c26c99e170124b8091c680cb2a97a2ef:431",
+        "kind": "slot",
+        "panel_index": 2,
+        "native_role": "hq_water",
+        "role": "hq_water",
+        "members": [
+          "instance:c26c99e170124b8091c680cb2a97a2ef:267"
+        ],
+        "content_complete": true,
+        "action_exposed": false
+      },
+      {
+        "container_id": "container:c26c99e170124b8091c680cb2a97a2ef:432",
+        "kind": "slot",
+        "panel_index": 3,
+        "native_role": "pure_water",
+        "role": "pure_water",
+        "members": [],
+        "content_complete": true,
+        "action_exposed": false
+      },
+      {
+        "container_id": "container:c26c99e170124b8091c680cb2a97a2ef:433",
+        "kind": "slot",
+        "panel_index": 5,
+        "native_role": "core",
+        "role": "core",
+        "members": [
+          "instance:c26c99e170124b8091c680cb2a97a2ef:434"
+        ],
+        "content_complete": true,
+        "action_exposed": false
+      }
+    ]
+  }
+}

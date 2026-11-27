@@ -1,0 +1,196 @@
+{
+  "origin": "0.5.4 slot 378 D7 00279-read-trade.inspect.json; original native trade.inspect data, selected keys only",
+  "data": {
+    "customer_id": "customer:1064745172",
+    "customer_name": "供货商",
+    "intent": "SELL",
+    "cash": 603,
+    "containers": {
+      "stock": "container:7f87782f404f42caa374e6ba38402552:2",
+      "front": "container:7f87782f404f42caa374e6ba38402552:69",
+      "back": "container:7f87782f404f42caa374e6ba38402552:29"
+    },
+    "readiness": {
+      "bell_locked": false,
+      "interaction_blocked": false,
+      "dialogue_flow_pending": false,
+      "counter_goods_complete": true,
+      "can_greet": true,
+      "can_close_trade": true,
+      "negotiation_open": false,
+      "can_arrange": true,
+      "wait_reason": "ready"
+    },
+    "goods": [
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:902",
+        "label": "报纸",
+        "count": 1,
+        "side": "front",
+        "owned": true,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:902@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:983",
+        "label": "基础绷带",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:983@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:982",
+        "label": "基础绷带",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:982@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:981",
+        "label": "能量电池",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:981@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:980",
+        "label": "模组提取器（基础）",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:980@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:979",
+        "label": "水质检测试剂盒",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:979@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:978",
+        "label": "水质检测试剂盒",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:978@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:977",
+        "label": "一瓶净水药片",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:977@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:976",
+        "label": "一瓶净水药片",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:976@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:975",
+        "label": "水培营养片药瓶",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:975@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:974",
+        "label": "水培营养片药瓶",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:974@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:973",
+        "label": "水罐",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:973@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:972",
+        "label": "滤水器",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:972@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:971",
+        "label": "滤水器",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:971@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:970",
+        "label": "助熔剂（基础）",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:970@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:969",
+        "label": "助熔剂（基础）",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:969@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:968",
+        "label": "助熔剂（基础）",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:968@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:967",
+        "label": "助熔剂（基础）",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:967@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:966",
+        "label": "3D打印耗材",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:966@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:965",
+        "label": "3D打印耗材",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:965@1"
+      },
+      {
+        "item_id": "instance:7f87782f404f42caa374e6ba38402552:964",
+        "label": "韧棉织物",
+        "count": 1,
+        "side": "front",
+        "owned": false,
+        "item_token": "instance:7f87782f404f42caa374e6ba38402552:964@1"
+      }
+    ],
+    "dialogue_active": false
+  }
+}

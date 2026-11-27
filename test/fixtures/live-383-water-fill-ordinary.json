@@ -1,0 +1,257 @@
+{
+  "origin": ".local\\live-071-b\\day-9",
+  "visible_before": {
+    "item": {
+      "handle": "item:-168630",
+      "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+      "label": "瓶装水（标准）",
+      "count": 1,
+      "quantity": {
+        "value": 1,
+        "unit": "native_unit_count",
+        "quantum": 1,
+        "physical_unit": null,
+        "physical_conversion": null
+      },
+      "location": "stock",
+      "container_id": "container:34372661d3cf4919b7aaccd4e5d3e74a:2",
+      "window_id": "window:79",
+      "shape": {
+        "width": 1,
+        "height": 4,
+        "unit": "grid_cell",
+        "min_x": 11,
+        "min_y": 0,
+        "native_mask": [
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ]
+        ],
+        "mask_complete": true,
+        "orientation": 0,
+        "flipped": false
+      },
+      "ownership": {
+        "status": "unknown",
+        "reason": "no_verified_player_facing_ownership_field"
+      },
+      "provenance": {
+        "label": {
+          "source": "native_display_name"
+        },
+        "quantity": {
+          "source": "visible_item_native_unit_count"
+        },
+        "location": {
+          "source": "rendered_parent_inventory_and_window"
+        },
+        "shape": {
+          "source": "visible_modified_grid_shape"
+        },
+        "ownership": {
+          "source": "unknown"
+        }
+      },
+      "observation": {
+        "token": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290@3",
+        "version": 3,
+        "read_at": 1795706960265,
+        "valid": true
+      }
+    },
+    "source": "native_ordinary_item_tooltip",
+    "text": "<color=#c4c4b0><b>瓶装水（标准）</b></color>\n<color=#42a2aa> [日用品]</color>\n<size=14px> </size><color=#42a28b>预估价值：5，基础价值：5</color>\n<color=#42a28b>购买价格：5</color>\n<color=#42a2aa>[          ]</color> <color=#42a2aa> 0 ml / 750 ml</color>",
+    "hidden_tags_dumped": false,
+    "read_at": 1795706989194,
+    "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+    "item_token": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290@3",
+    "window_id": "window:79",
+    "window_token": "view:34372661d3cf4919b7aaccd4e5d3e74a:1141@50",
+    "valid": true,
+    "water_measurement": {
+      "available": false,
+      "reason": "use_corresponding_scanner_on_target_first"
+    },
+    "water_appearance": {
+      "available": false,
+      "reason": "empty_container",
+      "is_measurement": false,
+      "strip_used": false
+    },
+    "water_memory": {
+      "available": false,
+      "reason": "no_same_session_sample"
+    },
+    "magnifier": {
+      "available": false,
+      "reason": "use_actual_magnifier_on_this_item_first"
+    },
+    "appearance": {
+      "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+      "source": "native_ordinary_tooltip",
+      "terms": [
+        "瓶装水（标准）",
+        " [日用品]",
+        "[          ]  0 ml / 750 ml"
+      ],
+      "tool_required": false,
+      "vision_model_used": false,
+      "hidden_answer_read": false,
+      "semantics": "literal_player_visible_description_not_a_genuineness_verdict"
+    },
+    "knowledge": {
+      "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+      "present": true,
+      "available": false,
+      "records": [],
+      "scope": "34372661d3cf4919b7aaccd4e5d3e74a",
+      "persistence": "native_per_run_ModData_next_native_save",
+      "disk_commit_verified": false,
+      "currentness": "historical_evidence_only_retest_for_current_internal_values",
+      "invalidation": "ordinary_tooltip_quantity_disappearance_native_sleep_and_bridge_mutations_no_hidden_state_comparison"
+    }
+  },
+  "receipt": {
+    "status": "completed",
+    "verified": true,
+    "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+    "fixture": "faucet",
+    "operation": "fill_to_capacity",
+    "source": "native_item_target_then_same_container_volume_and_cash_verification"
+  },
+  "visible_after": {
+    "item": {
+      "handle": "item:-168630",
+      "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+      "label": "瓶装水（标准）",
+      "count": 1,
+      "quantity": {
+        "value": 1,
+        "unit": "native_unit_count",
+        "quantum": 1,
+        "physical_unit": null,
+        "physical_conversion": null
+      },
+      "location": "stock",
+      "container_id": "container:34372661d3cf4919b7aaccd4e5d3e74a:2",
+      "window_id": "window:79",
+      "shape": {
+        "width": 1,
+        "height": 4,
+        "unit": "grid_cell",
+        "min_x": 11,
+        "min_y": 0,
+        "native_mask": [
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ],
+          [
+            1
+          ]
+        ],
+        "mask_complete": true,
+        "orientation": 0,
+        "flipped": false
+      },
+      "ownership": {
+        "status": "unknown",
+        "reason": "no_verified_player_facing_ownership_field"
+      },
+      "provenance": {
+        "label": {
+          "source": "native_display_name"
+        },
+        "quantity": {
+          "source": "visible_item_native_unit_count"
+        },
+        "location": {
+          "source": "rendered_parent_inventory_and_window"
+        },
+        "shape": {
+          "source": "visible_modified_grid_shape"
+        },
+        "ownership": {
+          "source": "unknown"
+        }
+      },
+      "observation": {
+        "token": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290@3",
+        "version": 3,
+        "read_at": 1795706960265,
+        "valid": true
+      }
+    },
+    "source": "native_ordinary_item_tooltip",
+    "text": "<color=#c4c4b0><b>瓶装水（标准）</b></color>\n<color=#42a2aa> [水]</color>\n<size=14px> </size><color=#42a28b>预估价值：12，基础价值：35</color>\n<color=#42a28b>购买价格：5</color>\n<color=#42a2aa>[==========]</color> <color=#42a2aa> 750 ml / 750 ml</color>\n<color=#c4c4b0>[标签] </color>铁锈水",
+    "hidden_tags_dumped": false,
+    "read_at": 1795706990005,
+    "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+    "item_token": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290@3",
+    "window_id": "window:79",
+    "window_token": "view:34372661d3cf4919b7aaccd4e5d3e74a:1141@50",
+    "valid": true,
+    "water_measurement": {
+      "available": false,
+      "reason": "use_corresponding_scanner_on_target_first"
+    },
+    "water_appearance": {
+      "available": true,
+      "source": "native_visible_liquid_overlay",
+      "sprite": "normal_dark_100",
+      "color_family": "dark",
+      "tint_rgb": "#6A9E8B",
+      "declared_label": "铁锈水",
+      "assessment": "discolored",
+      "is_measurement": false,
+      "strip_used": false
+    },
+    "water_memory": {
+      "available": false,
+      "reason": "no_same_session_sample"
+    },
+    "magnifier": {
+      "available": false,
+      "reason": "use_actual_magnifier_on_this_item_first"
+    },
+    "appearance": {
+      "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+      "source": "native_ordinary_tooltip",
+      "terms": [
+        "瓶装水（标准）",
+        " [水]",
+        "[==========]  750 ml / 750 ml",
+        "[标签] 铁锈水"
+      ],
+      "tool_required": false,
+      "vision_model_used": false,
+      "hidden_answer_read": false,
+      "semantics": "literal_player_visible_description_not_a_genuineness_verdict"
+    },
+    "knowledge": {
+      "item_id": "instance:34372661d3cf4919b7aaccd4e5d3e74a:1290",
+      "present": true,
+      "available": false,
+      "records": [],
+      "scope": "34372661d3cf4919b7aaccd4e5d3e74a",
+      "persistence": "native_per_run_ModData_next_native_save",
+      "disk_commit_verified": false,
+      "currentness": "historical_evidence_only_retest_for_current_internal_values",
+      "invalidation": "ordinary_tooltip_quantity_disappearance_native_sleep_and_bridge_mutations_no_hidden_state_comparison"
+    }
+  }
+}

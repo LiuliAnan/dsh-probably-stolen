@@ -1,0 +1,34 @@
+{
+  "origin": ".local\\live-070-a\\382-shelve-only\\00024-read-water.inspect.json",
+  "data": {
+    "available": true,
+    "source": "active_native_water_scanner_UI",
+    "tool_item_id": "instance:c1e80b07ed6c4fd09416b2ceb43afd61:1022",
+    "item_id": "instance:c1e80b07ed6c4fd09416b2ceb43afd61:125",
+    "scan_sequence": 1,
+    "sample_mode": "live_refresh",
+    "read_at_ms": 1795706384405,
+    "tested": "[已检测]\n98.00%\n基础水",
+    "labelled": "[已贴标]\n基础水",
+    "components_text": "水: 735.00 mL (98.00%)\n重金属: 3.15 mL (0.42%)\n化学污染物: 11.84 mL (1.58%)\n",
+    "components": [
+      {
+        "name": "水",
+        "amount_display": "735.00 mL",
+        "percent_display": "98.00"
+      },
+      {
+        "name": "重金属",
+        "amount_display": "3.15 mL",
+        "percent_display": "0.42"
+      },
+      {
+        "name": "化学污染物",
+        "amount_display": "11.84 mL",
+        "percent_display": "1.58"
+      }
+    ],
+    "precision": "native_display_only",
+    "hidden_tags_dumped": false
+  }
+}

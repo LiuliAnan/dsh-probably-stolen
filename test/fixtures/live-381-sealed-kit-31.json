@@ -1,0 +1,1009 @@
+{
+  "origin": [
+    ".local\\live-060-a\\day-7\\00241-read-trade.inspect.json",
+    ".local\\live-060-a\\day-7\\00246-read-trade.inspect.json"
+  ],
+  "views": [
+    {
+      "store_state": 1,
+      "cash": 685,
+      "readiness": {
+        "bell_locked": false,
+        "interaction_blocked": false,
+        "dialogue_flow_pending": false,
+        "counter_goods_complete": true,
+        "can_greet": true,
+        "can_close_trade": true,
+        "negotiation_open": false,
+        "can_arrange": true,
+        "wait_reason": "ready"
+      },
+      "queue_count": 4,
+      "customer_id": "customer:356098464",
+      "arrived": true,
+      "greeting_started": true,
+      "customer_name": "供货商",
+      "intent": "SELL",
+      "observed_customer_speech": [
+        "老板好啊！我为像你这样的店铺出售各种必需物资。",
+        "但我的货物肯定会有所溢价。"
+      ],
+      "dialogue_history": [
+        "---",
+        "星际客: 喂！我想买些水。",
+        "星际客: 基础水就行，如果你有优质水也可以！",
+        "星际客: 我有172信用点",
+        "星际客: 看起来不错。",
+        "星际客: 好的。",
+        "---",
+        "供货商: 老板好啊！我为像你这样的店铺出售各种必需物资。",
+        "供货商: 但我的货物肯定会有所溢价。",
+        "供货商: 我每周都会来拜访你的店铺。"
+      ],
+      "header": null,
+      "negotiation_texts": [],
+      "can_call": false,
+      "can_dismiss": true,
+      "can_close": false,
+      "dialogue_active": false,
+      "primary": {
+        "available": false,
+        "label": null
+      },
+      "wholesale": {
+        "available": false,
+        "label": null
+      },
+      "wholesale_total": null,
+      "goods": [
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:889",
+          "label": "报纸",
+          "count": 1,
+          "side": "front",
+          "owned": true,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:889@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:960",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:960@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:959",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:959@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:958",
+          "label": "能量电池",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:958@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:957",
+          "label": "模组提取器（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:957@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:956",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:956@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:955",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:955@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:954",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:954@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:953",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:953@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:952",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:952@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:951",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:951@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:950",
+          "label": "水罐",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:950@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:949",
+          "label": "滤水器",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:949@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:948",
+          "label": "滤水器",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:948@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:947",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:947@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:946",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:946@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:945",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:945@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:944",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:944@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:943",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:943@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:942",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:942@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:941",
+          "label": "韧棉织物",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:941@1"
+        }
+      ],
+      "containers": {
+        "stock": "container:a28b197fdbbb44119639012b488ddf5c:2",
+        "front": "container:a28b197fdbbb44119639012b488ddf5c:69",
+        "back": "container:a28b197fdbbb44119639012b488ddf5c:29"
+      },
+      "transactions": [
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:1517309056",
+          "price": 68,
+          "cash_before": 550,
+          "cash_after": 618,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:15",
+              "count": 1,
+              "label": "瓶装水（大）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 1,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:1517309056",
+          "price": 5,
+          "cash_before": 618,
+          "cash_after": 613,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:133",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 1,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-1186114800",
+          "price": 58,
+          "cash_before": 602,
+          "cash_after": 660,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:12",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 2,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-1301147548",
+          "price": 58,
+          "cash_before": 649,
+          "cash_after": 707,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:133",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 3,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-1301147548",
+          "price": 5,
+          "cash_before": 707,
+          "cash_after": 702,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:368",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 3,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:996280032",
+          "price": 288,
+          "cash_before": 702,
+          "cash_after": 414,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:443",
+              "count": 1,
+              "label": "净水器"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 3,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:810077384",
+          "price": 163,
+          "cash_before": 403,
+          "cash_after": 566,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:13",
+              "count": 1,
+              "label": "瓶装水（大）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 4,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:810077384",
+          "price": 5,
+          "cash_before": 566,
+          "cash_after": 561,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:538",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 4,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-254741544",
+          "price": 57,
+          "cash_before": 549,
+          "cash_after": 606,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:368",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 5,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-254741544",
+          "price": 5,
+          "cash_before": 606,
+          "cash_after": 601,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:688",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 5,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-291455548",
+          "price": 57,
+          "cash_before": 589,
+          "cash_after": 646,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:538",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 6,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-291455548",
+          "price": 3,
+          "cash_before": 646,
+          "cash_after": 643,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:782",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 6,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-466455652",
+          "price": 57,
+          "cash_before": 631,
+          "cash_after": 688,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:688",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 7,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-466455652",
+          "price": 3,
+          "cash_before": 688,
+          "cash_after": 685,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:899",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 7,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        }
+      ],
+      "source": "current_customer_and_native_negotiation_UI_no_future_queue_identities"
+    },
+    {
+      "store_state": 1,
+      "cash": 685,
+      "readiness": {
+        "bell_locked": false,
+        "interaction_blocked": false,
+        "dialogue_flow_pending": false,
+        "counter_goods_complete": false,
+        "can_greet": true,
+        "can_close_trade": true,
+        "negotiation_open": true,
+        "can_arrange": true,
+        "wait_reason": "ready"
+      },
+      "queue_count": 4,
+      "customer_id": "customer:356098464",
+      "arrived": true,
+      "greeting_started": true,
+      "customer_name": "供货商",
+      "intent": "SELL",
+      "observed_customer_speech": [
+        "老板好啊！我为像你这样的店铺出售各种必需物资。",
+        "但我的货物肯定会有所溢价。"
+      ],
+      "dialogue_history": [
+        "---",
+        "星际客: 喂！我想买些水。",
+        "星际客: 基础水就行，如果你有优质水也可以！",
+        "星际客: 我有172信用点",
+        "星际客: 看起来不错。",
+        "星际客: 好的。",
+        "---",
+        "供货商: 老板好啊！我为像你这样的店铺出售各种必需物资。",
+        "供货商: 但我的货物肯定会有所溢价。",
+        "供货商: 我每周都会来拜访你的店铺。"
+      ],
+      "header": "吸引原因： 展示柜内的水",
+      "negotiation_texts": [
+        "出售",
+        "水质检测试剂盒",
+        "31<sprite name=\"c\" tint=1 >",
+        "市场与商人",
+        "-供货商加价 (+50%)",
+        "-受日用品救济行动影响，日用品的市场价格发生了变动 (-40%)",
+        "你的资金",
+        "685<sprite name=\"c\" tint=1 >",
+        "总计",
+        "31<sprite name=\"c\" tint=1 >",
+        "购买1物品",
+        "供货商"
+      ],
+      "can_call": false,
+      "can_dismiss": true,
+      "can_close": false,
+      "dialogue_active": false,
+      "primary": {
+        "available": true,
+        "label": "购买1物品"
+      },
+      "wholesale": {
+        "available": false,
+        "label": null
+      },
+      "wholesale_total": null,
+      "goods": [
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:889",
+          "label": "报纸",
+          "count": 1,
+          "side": "front",
+          "owned": true,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:889@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:960",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:960@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:959",
+          "label": "基础绷带",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:959@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:958",
+          "label": "能量电池",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:958@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:957",
+          "label": "模组提取器（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:957@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:956",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:956@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:954",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:954@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:953",
+          "label": "一瓶净水药片",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:953@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:952",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:952@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:951",
+          "label": "水培营养片药瓶",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:951@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:950",
+          "label": "水罐",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:950@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:948",
+          "label": "滤水器",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:948@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:947",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:947@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:946",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:946@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:945",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:945@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:944",
+          "label": "助熔剂（基础）",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:944@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:943",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:943@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:942",
+          "label": "3D打印耗材",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:942@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:941",
+          "label": "韧棉织物",
+          "count": 1,
+          "side": "front",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:941@1"
+        },
+        {
+          "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:955",
+          "label": "水质检测试剂盒",
+          "count": 1,
+          "side": "back",
+          "owned": false,
+          "item_token": "instance:a28b197fdbbb44119639012b488ddf5c:955@2",
+          "offer": 31,
+          "refusal": null,
+          "source": "native_counter_negotiation_UI"
+        }
+      ],
+      "containers": {
+        "stock": "container:a28b197fdbbb44119639012b488ddf5c:2",
+        "front": "container:a28b197fdbbb44119639012b488ddf5c:69",
+        "back": "container:a28b197fdbbb44119639012b488ddf5c:29"
+      },
+      "transactions": [
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:1517309056",
+          "price": 68,
+          "cash_before": 550,
+          "cash_after": 618,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:15",
+              "count": 1,
+              "label": "瓶装水（大）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 1,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:1517309056",
+          "price": 5,
+          "cash_before": 618,
+          "cash_after": 613,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:133",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 1,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-1186114800",
+          "price": 58,
+          "cash_before": 602,
+          "cash_after": 660,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:12",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 2,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-1301147548",
+          "price": 58,
+          "cash_before": 649,
+          "cash_after": 707,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:133",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 3,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-1301147548",
+          "price": 5,
+          "cash_before": 707,
+          "cash_after": 702,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:368",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 3,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:996280032",
+          "price": 288,
+          "cash_before": 702,
+          "cash_after": 414,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:443",
+              "count": 1,
+              "label": "净水器"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 3,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:810077384",
+          "price": 163,
+          "cash_before": 403,
+          "cash_after": 566,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:13",
+              "count": 1,
+              "label": "瓶装水（大）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 4,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:810077384",
+          "price": 5,
+          "cash_before": 566,
+          "cash_after": 561,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:538",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 4,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-254741544",
+          "price": 57,
+          "cash_before": 549,
+          "cash_after": 606,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:368",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 5,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-254741544",
+          "price": 5,
+          "cash_before": 606,
+          "cash_after": 601,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:688",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 5,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-291455548",
+          "price": 57,
+          "cash_before": 589,
+          "cash_after": 646,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:538",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 6,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-291455548",
+          "price": 3,
+          "cash_before": 646,
+          "cash_after": 643,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:782",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 6,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "sell",
+          "customer_id": "customer:-466455652",
+          "price": 57,
+          "cash_before": 631,
+          "cash_after": 688,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:688",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 7,
+          "native_callback": "OnSellAllClick_single_staged_item"
+        },
+        {
+          "status": "completed",
+          "verified": true,
+          "mode": "buy",
+          "customer_id": "customer:-466455652",
+          "price": 3,
+          "cash_before": 688,
+          "cash_after": 685,
+          "goods": [
+            {
+              "item_id": "instance:a28b197fdbbb44119639012b488ddf5c:899",
+              "count": 1,
+              "label": "瓶装水（标准）"
+            }
+          ],
+          "customer_header": "吸引原因： 展示柜内的水",
+          "day": 7,
+          "native_callback": "OnBuyAllClick_single_staged_item"
+        }
+      ],
+      "source": "current_customer_and_native_negotiation_UI_no_future_queue_identities"
+    }
+  ],
+  "verified_owned_strips_before_quote": 3
+}
