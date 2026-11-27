@@ -165,7 +165,7 @@ def ui_state(root, settings, game):
         return {'status':'disarmed','can_execute':False}
     p = permit(root)
     scope = scope_receipt(root,p)
-    if p['name'].startswith('APIbridge-test-DSH-ModelQA-') or (root/'model-live.json').exists():
+    if p['name'].startswith(('APIbridge-test-DSH-ModelQA-','APIbridge-test-DSH-Skill-')) or (root/'model-live.json').exists():
         return {'status':'model_live_only','can_execute':False,'identity':scope,'name':p['name']}
     day,last,active = locate_ledger(root,p)
     status = 'ready'

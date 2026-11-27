@@ -1,0 +1,40 @@
+# 深空当铺：DSH 原生 `/pawnshop`
+
+新实现放在 `codex/pawnshop-native-skill`，不替换原插件。`main` 上的提交 `ed75156`、标签 `plugin-v0.8.0-alpha.8` 以及原安装包 `.local/dsh-probably-stolen-0.8.0-alpha.8.tgz` 都保留。旧包 SHA-256：`ff4484c74c6dd4ed7e2e252191131a34d05fa20f1bcee6122e02e92741cb7807`。需要回看或重建原插件时从该标签取源，不从新分支重打旧版本包。
+
+## 谁负责什么
+
+| 层 | 职责 |
+| --- | --- |
+| **当前 DSH 普通聊天** | 用户发 `/pawnshop …`，宿主注入技能正文；模型在同一个会话评估每位顾客、报价、库存、开支与下一步。建议选择 `DeepSeek-V4.1-Flash`（`deepseek-account / deepseek-flash`）。没有专用 Agent，也没有另一套模型客户端。 |
+| **文件 Skill** | `native-skill/pawnshop/SKILL.md` 是短版玩法和查阅路标：区分同名水，优先评估卖水客，利用开局来源和同批测量节约试纸，考虑食品/日用品周转，以及逐客收柜和关店检查。它只在用户显式调用时加载，不自动开始游戏。 |
+| **知识层** | `reference/water-field.json` 的规则卡、V1.2 策展摘录、历史实测与离线简中 Wiki 按需查询。攻略、历史价格、同批观察与当前原版报价的来源分别标记；规则卡不是整份 PDF 的全文替代。 |
+| **本地 MCP** | `lookup` 查资料；`observe` 投影可见现场与当前选项；`act` 只执行模型选中的一项并核对原版回执。不替模型选瓶、出价、买卖、结算或重试，不开放通用游戏命令。 |
+
+## 安装与只读试用
+
+1. 复制 `native-skill/pawnshop/SKILL.md` 到 `$DSH_HOME/skills/pawnshop/SKILL.md`（未设置 `$DSH_HOME` 时为 `~/.dsh/skills`）。也可放进当前仓库的 `.agents/skills/pawnshop/SKILL.md`，只在该仓库的聊天发现。
+2. 在 DSH 自带的设置中添加一个 **stdio MCP**，名称 `pawnshop`，工作目录为本仓库。Command 是能导入 `mcp` 和 `pawnshop_mcp` 的 Python，例如 `D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe`。Args 逐项填入：`-I`、`-X`、`utf8`、`D:/AI-Workspace/dsh-probably-stolen/bridge/skill_mcp.py`、`serve`、`--config`、`D:/AI-Workspace/probably-stolen-mcp/config.json`。也可用 `scripts/prepare-native-skill.py` 生成 DSH `--patch` 用的配置和技能文件；它不会覆盖不同的 Skill 文件或已有 overlay。**两种 MCP 挂载方式任选一种**，不要重复注册同名服务器，不要把测试 overlay 当成常用配置覆盖。
+3. 在普通聊天选择模型，输入 `/pawnshop 只查资料：什么时候该用试纸，什么时候可复用同批水质？`。未填 `--live-root` 时可查资料，不读写游戏，也不会新建存档。即使关闭游戏也能用。
+
+隔离的端到端验收（在仓库根运行，需要 DSH 账号已可使用指定模型）：
+
+```powershell
+node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
+  'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe' `
+  'D:/AI-Workspace/probably-stolen-mcp/config.json'
+```
+
+验收创建独立的 Headless profile，不改常用 profile；使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。`evidence.json` 只记录这些验收项；不要分享原始会话日志或授权码。
+
+## 实机授权（另外安排，当前未执行）
+
+这个分支目前只开放**独立水商测试档的第 1 天**，不接管旧存档。以下不是只读安装的一部分：
+
+1. 操作者在原版主菜单运行 `skill_mcp.py arm-new --config <本地配置> --game <游戏目录的绝对路径> --root <尚不存在的控制目录绝对路径> --confirm-named-test`。它会校验 APIbridge 构建并创建独立测试档，显示一次性授权码。请把控制目录放在 Git 忽略的私有目录。禁止把码写进配置、仓库或分享日志。
+2. 只在受控 DSH profile 给 `serve` 添加 `--live-root <控制目录>`。在当前普通 DSH 对话发 `/pawnshop` 并明确要求开始、提供该次授权码。之后一项操作用一次最新观察票据。租约在 MCP 进程内存中；重启不会恢复。stdio MCP 不带 DSH 的可信会话或模型身份，授权码相当于本机持有者凭证，**不是**对会话 ID 的认证。不要并发把它交给多个聊天；授权和工具回执可能保留在 DSH 对话及模型请求中。
+3. 用户说暂停时，模型不发下一动作。如需从模型外硬停，运行 `skill_mcp.py stop --root <控制目录>`；已送达原版回调的动作无法撤回。核验夜结后停止，不开第二天。回执未知时冻结并保留凭据之外的审计证据，人工核对，不清锁重试。
+
+## 当前范围
+
+适配器已接通可见顾客、逐件询价与收售、展示柜、收柜和夜间服务的单步入口；水质颜色和同批历史测量为观察信息。试纸实际使用、供水/净水设备操作、批发、自动售水和多日经营尚未迁入新 Skill 的动作层，不能把能查到攻略说成已经能操作。本分支仅验收了技能加载、真实模型查阅和模拟动作防护；未验证实机完整交易、夜结或利润，也未安装到常用 DSH 配置。
