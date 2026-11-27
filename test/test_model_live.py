@@ -122,4 +122,76 @@ class ClosingProjection(unittest.TestCase):
         self.assertNotIn('finish_night',{o['kind'] for o in snapshot['options']})
 
 
+class VisitProjection(unittest.TestCase):
+    def setUp(self):
+        self.stage=live.ModelShift(Mock(),{'session_id':'test','slot_id':1,'run_id':'test'},Mock(),Path('.'), 'shift')
+        self.goods=[{'item_id':f'bottle-{i}','label':'瓶装水（标准）','item_token':f'token-{i}',
+                     'count':1,'side':'front','owned':False} for i in range(3)]
+        self.data={'store_state':1,'cash':550,'customer_id':'visit-1','arrived':True,'greeting_started':True,
+            'customer_name':'净水商','intent':'SELL','header':None,'queue_count':0,'can_dismiss':True,'can_call':False,
+            'dialogue_active':False,'goods':self.goods,'containers':{'stock':'stock','back':'back'},
+            'primary':{'available':False},'readiness':{'interaction_blocked':False,'bell_locked':False,
+            'dialogue_flow_pending':False,'counter_goods_complete':True,'negotiation_open':True,'can_arrange':True,
+            'can_greet':True,'can_close_trade':True}}
+        self.stage.trade=Mock(side_effect=lambda:self.data)
+        self.stage.read=Mock(side_effect=lambda op: {'available':True} if op=='shop.ledger' else {})
+        self.stage.state=Mock(side_effect=lambda resource,light=False:{'state_version':4,'data':{'day_counter':1} if resource=='run' else []})
+        self.stage.describe_item=Mock(side_effect=lambda it,**_: it)
+
+    def options(self,kind):
+        return [o for o in self.stage.project()[0]['options'] if o['kind']==kind]
+
+    def test_no_dismissal_before_arrival_and_greeting_or_during_pending_flow(self):
+        self.data['greeting_started']=False
+        self.assertFalse(self.options('dismiss_guest')) # inherited/automatic trade panel from a previous visitor
+        self.assertTrue(self.options('close_trade'))
+        self.data['readiness']['negotiation_open']=False
+        self.assertFalse(self.options('dismiss_guest'))
+        self.assertTrue(self.options('greet'))
+        self.assertFalse(self.options('stage_for_quote'))
+        self.data['greeting_started']=True
+        self.data['readiness']['dialogue_flow_pending']=True
+        self.assertFalse(self.options('dismiss_guest'))
+        self.assertFalse(self.options('greet'))
+        self.assertFalse(self.options('stage_for_quote'))
+        self.data['readiness']['dialogue_flow_pending']=False
+        self.data['arrived']=False
+        self.assertFalse(self.options('dismiss_guest'))
+        self.assertFalse(self.options('greet'))
+
+    def test_open_panel_is_not_a_wholesale_only_offer_and_bottles_are_distinct(self):
+        self.assertFalse(self.options('dismiss_guest'))
+        self.assertTrue(self.options('close_trade'))
+        self.assertFalse(self.options('buy_one'))
+        self.data['readiness']['negotiation_open']=False
+        stages=self.options('stage_for_quote')
+        self.assertEqual(len({o['item_ref'] for o in stages}),3)
+        self.assertFalse(self.options('buy_one'))
+        self.goods[1].update(side='back',offer=27)
+        self.assertFalse(self.options('dismiss_guest'))
+        self.assertTrue(self.options('return_item'))
+        self.data['readiness']['negotiation_open']=True
+        self.data['primary']['available']=True
+        buy,=self.options('buy_one')
+        self.assertEqual((buy['item_ref'],buy['price']),(stages[1]['item_ref'],27))
+
+    def test_front_valuation_is_not_a_quoted_unit_price(self):
+        item={'item_id':'bottle1','label':'瓶装水（标准）','side':'front','offer':None}
+        described=lambda:live.ModelShift.describe_item(self.stage,item,enrich=False)
+        self.assertEqual(described()['quote_state'],'front_no_single_quote')
+        item['side']='back'
+        self.assertEqual(described()['quote_state'],'single_quote_not_visible')
+        item['offer']=35
+        self.assertEqual(described()['quote_state'],'native_single_quote')
+        self.assertEqual(described()['offer'],35)
+
+    def test_owned_items_block_dismissal_until_stowed(self):
+        self.data['readiness']['negotiation_open']=False
+        self.goods.append({'item_id':'bought','item_token':'bought-1','label':'能量饮料','count':1,'side':'back','owned':True})
+        self.assertFalse(self.options('dismiss_guest'))
+        self.assertTrue(self.options('stow_owned'))
+        self.goods.pop()
+        self.assertTrue(self.options('dismiss_guest'))
+
+
 if __name__=='__main__': unittest.main()

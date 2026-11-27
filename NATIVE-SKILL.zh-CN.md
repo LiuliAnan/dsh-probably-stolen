@@ -27,7 +27,7 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 验收创建独立的 Headless profile，不改常用 profile；使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。`evidence.json` 只记录这些验收项；不要分享原始会话日志或授权码。
 
-## 实机授权（另外安排，当前未执行）
+## 实机授权（必须使用独立测试档）
 
 这个分支目前只开放**独立水商测试档的第 1 天**，不接管旧存档。以下不是只读安装的一部分：
 
@@ -37,4 +37,17 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 ## 当前范围
 
-适配器已接通可见顾客、逐件询价与收售、展示柜、收柜和夜间服务的单步入口；水质颜色和同批历史测量为观察信息。试纸实际使用、供水/净水设备操作、批发、自动售水和多日经营尚未迁入新 Skill 的动作层，不能把能查到攻略说成已经能操作。本分支仅验收了技能加载、真实模型查阅和模拟动作防护；未验证实机完整交易、夜结或利润，也未安装到常用 DSH 配置。
+适配器已接通可见顾客、逐件询价与收售、展示柜、收柜和夜间服务的单步入口；水质颜色和同批历史测量为观察信息。试纸实际使用、供水/净水设备操作、批发、自动售水和多日经营尚未迁入新 Skill 的动作层，不能把能查到攻略说成已经能操作。独立档已实测完成首日交易、清柜、付费清洁和夜结；尚未验证长期利润和多日经营，也未安装到常用 DSH 配置。见 [真机记录](NATIVE-SKILL-LIVE.zh-CN.md)。
+
+### 实机复测入口
+
+只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 可选，只在会话里建议优先展出水霓虹灯牌，以便覆盖自然来的供货顾客。
+
+```powershell
+node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
+  'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe' `
+  'D:/AI-Workspace/probably-stolen-mcp/config.json' `
+  'E:/SteamLibrary/steamapps/common/Probably Stolen' --confirm-named-test --focus-supplier
+```
+
+终点用 `scripts/verify-native-skill.py <脚本输出的 work 目录>` 复核：普通会话的模型来源、最新观察中的选项、执行参数、原版回执和核验效果必须能对应上。不要把私有 `sessions/` 或 `control/` 当报告分享；可用 `--summary <新文件>` 输出去掉能力凭证的摘要。

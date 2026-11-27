@@ -15,7 +15,8 @@ sys.path.insert(0,str(REPO/'bridge'))
 import skill_mcp as skill
 
 CODE='0'*32
-OPTION='a-'+'1'*20
+OPTION='open_shop:1'
+NATIVE='a-'+'1'*20
 
 
 class SkillProtocol(unittest.TestCase):
@@ -33,7 +34,7 @@ class SkillProtocol(unittest.TestCase):
         for name,value in [('permit',{'name':'APIbridge-test-DSH-Skill-1234567890','days':1,'equipment_cap':0}),('scope_receipt',self.scope)]:
             mock=patch.object(skill,name,return_value=value);mock.start();self.addCleanup(mock.stop)
         mock=patch.object(skill,'ModelShift');self.head=mock.start().return_value;self.addCleanup(mock.stop)
-        self.head.project.return_value=({'day':1},{OPTION:{'public':{'kind':'open_shop'}}})
+        self.head.project.return_value=({'day':1},{NATIVE:{'public':{'kind':'open_shop'}}})
         self.head.dispatch.return_value={'status':'verified','kind':'open_shop','receipt_id':'native-fake'}
         self.run=self.factory()
         self.game.reset_mock()
@@ -72,7 +73,7 @@ class SkillProtocol(unittest.TestCase):
     def test_tickets_are_single_use_and_audit_does_not_forge_model_identity(self):
         lease=self.claim(); stale=self.ticket(lease); ticket=self.ticket(lease)
         self.assertEqual(self.act(lease,stale)['code'],'refresh_observation_required')
-        self.assertEqual(self.act(lease,ticket,'a-unseen')['code'],'refresh_observation_required')
+        self.assertEqual(self.act(lease,ticket,'a-unseen')['code'],'option_not_observed_copy_latest')
         action=self.run.act(lease,ticket,OPTION,f'核对可见状态：{CODE} / {lease}')
         self.assertEqual(action['receipt_id'],'native-fake')
         self.head.dispatch.assert_called_once()
@@ -94,7 +95,7 @@ class SkillProtocol(unittest.TestCase):
         lease=self.claim(); ticket=self.ticket(lease)
         def read_again(*,preflight):
             skill.stop(self.root)
-            return {'day':1},{OPTION:object()}
+            return {'day':1},{NATIVE:object()}
         self.head.project.side_effect=read_again
         self.assertEqual(self.act(lease,ticket)['code'],'run_frozen')
         self.head.dispatch.assert_not_called()
@@ -107,6 +108,31 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
         self.assertEqual(self.act(lease,ticket)['code'],'run_frozen')
         self.head.dispatch.assert_called_once()
+
+    def test_dismissal_requires_observed_current_visit_trade_panel(self):
+        p=self.run
+        visitor={'visit_ref':'v-one','intent':'SELL','arrived':True,'greeting_started':True}
+        snap={'customer':visitor,'readiness':{'wait_reason':'ready','counter_goods_complete':True,'negotiation_open':False}}
+        options={NATIVE:{'public':{'kind':'dismiss_guest'}}}
+        self.assertFalse(p.visit_options(snap,options,remember=True))
+        self.assertFalse(visitor['trade_panel_observed'])
+        snap['readiness']['negotiation_open']=True
+        snap['negotiation']={}
+        self.assertFalse(p.visit_options(snap,options))  # preflight is not a model observation
+        self.assertTrue(p.visit_options(snap,options,remember=True))
+        self.assertTrue(visitor['trade_panel_observed'])
+        snap['readiness']['negotiation_open']=False
+        visitor['visit_ref']='v-two'
+        self.assertFalse(p.visit_options(snap,options,remember=True))
+
+    def test_short_alias_cannot_retarget_a_different_native_action(self):
+        lease=self.claim();ticket=self.ticket(lease)
+        self.head.project.return_value=({'day':1},{'a-different':{'public':{'kind':'open_shop'}}})
+        self.assertEqual(self.act(lease,ticket)['code'],'option_changed_refresh')
+        self.head.dispatch.assert_not_called()
+        ticket=self.ticket(lease)
+        self.assertEqual(self.act(lease,ticket)['status'],'verified')
+        self.head.dispatch.assert_called_with({'public':{'kind':'open_shop'}})
 
     def test_non_verified_outcome_keeps_the_intent_locked(self):
         lease=self.claim();ticket=self.ticket(lease)

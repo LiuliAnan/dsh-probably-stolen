@@ -122,7 +122,8 @@ class ModelShift(Shift):
         if store==1 and not cust and trade['can_call'] and not blocking and not ready['bell_locked']:
             shop('call_guest','叫下一位顾客','call',lambda x:bool(x['customer_id']))
         public={'available':True,'day':day,'store_state':store,'cash':cash,'queue_count':trade['queue_count'],
-                'customer':{k:trade[k] for k in ('customer_name','intent','arrived','greeting_started','header')},
+                'customer':{k:trade[k] for k in ('customer_name','intent','arrived','greeting_started','header')}|
+                    {'visit_ref': 'v-'+hashlib.sha256(cust.encode()).hexdigest()[:12] if cust else None},
                 'dialogue':trade.get('dialogue_history',[])[-8:], 'speech':trade.get('observed_customer_speech',[])[-6:],
                 'readiness':ready,'ledger_ready':ledger.get('available') is True,'night_report_open':active_report,
                 'night_report':panel.get('night_report_texts',[])[:16] if active_report else []}
@@ -165,19 +166,23 @@ class ModelShift(Shift):
                             'unexplained_cash_delta':0}
         if active_report:
             return # Closing evidence stays on-screen; no transition to day 2.
-        if cust and store==1:
+        arrived=t.get('arrived') is True
+        greeted=t.get('greeting_started') is True
+        intent=t.get('intent')
+        trading=intent in ('BUY','SELL','SELLNBUY')
+        if cust and store==1 and arrived:
             choices=[x for x in clicks if x['id'].startswith('button:') and x['label'].startswith('[')]
             for row in choices:
                 click('answer_dialogue',row['label'],row,lambda row=row:trade_after(row['id']))
             advance=unique(lambda x:x['id'].startswith('advance:'))
             if advance and not choices:
                 click('advance_dialogue',advance['label'],advance,lambda:trade_after(advance['id']))
-            if r['can_greet'] and not r['negotiation_open']:
+            if r['can_greet'] and not blocking and not r['negotiation_open']:
                 shop('greet','交谈／打开议价','greet',lambda x:x['customer_id']==cust and
                      (x['readiness']['negotiation_open'] or x['greeting_started'] or x['dialogue_active']),True)
             if r['negotiation_open'] and r['can_close_trade']:
-                shop('close_trade','关闭议价面板（不送客）','close_trade',lambda x:x['customer_id']==cust and not x['readiness']['negotiation_open'],True)
-            if t['can_dismiss'] and not blocking and safe and not any(g.get('owned') is True or g['side']=='back' for g in goods):
+                shop('close_trade','关闭议价面板以整理或挑一件询价（不送客）','close_trade',lambda x:x['customer_id']==cust and not x['readiness']['negotiation_open'],True)
+            if t['can_dismiss'] and greeted and not r['negotiation_open'] and not blocking and safe and not any(g.get('owned') is True or g['side']=='back' for g in goods):
                 shop('dismiss_guest','本次接待结束，送客','dismiss',lambda x:x['customer_id']!=cust,True)
         if store==1 and not cust and t['queue_count']==0 and t['can_close'] and not r['bell_locked'] and not blocking and empty:
             shop('close_shop','关店（不结算）','close',lambda x:x['store_state']==0)
@@ -208,9 +213,9 @@ class ModelShift(Shift):
                     click('finish_night','支付所有已选项目并结束营业',row,report_after,{'price':total})
         public['counter']=[self.describe_item(g,enrich=not preflight) for g in goods[:25]]
         if (store in (1,2) and not r['negotiation_open'] and r['can_arrange'] and safe
-            and not t['dialogue_active'] and (not cust or t['arrived'])):
+            and not blocking and (not cust or (arrived and greeted))):
             self.inventory_options(public,add,t,store,cust,goods,preflight)
-        if not safe or night.get('available') or t['dialogue_active']:
+        if not safe or night.get('available') or blocking:
             return
         staged=[g for g in goods if g['side']=='back']
         stock=t.get('containers',{}).get('stock')
@@ -227,7 +232,7 @@ class ModelShift(Shift):
                         if any(x['item_id']==iid and x.get('container_id')==stock for x in items):
                             return {'destination':'stock','item_id':iid}
                 add('stow_owned','收入库存：'+label,'items.move',{'container_id':stock,**item},stowed,detail)
-            if cust and store==1 and not r['negotiation_open'] and r['can_arrange'] and not g.get('owned'):
+            if cust and store==1 and arrived and greeted and trading and not r['negotiation_open'] and r['can_arrange'] and g.get('owned') is False:
                 back=g['side']=='back'
                 if back or (g['side']=='front' and not staged and g.get('count')==1):
                     side='front' if back else 'back'
@@ -235,9 +240,9 @@ class ModelShift(Shift):
                         x=self.trade()
                         if x['customer_id']==cust and any(v['item_id']==iid and v['side']==side for v in x['goods']):
                             return {'side':side,'item_id':iid}
-                    add('return_item' if back else 'stage_for_quote',('退回：' if back else '移到后柜询价：')+label,
+                    add('return_item' if back else 'stage_for_quote',('退回：' if back else '摆一件到后柜，再打开议价查单价：')+label,
                         'trade.stage',{'customer_id':cust,'side':side,**item},moved,detail)
-            if cust and store==1 and r['negotiation_open'] and len(staged)==1 and g['side']=='back' and t['primary']['available']:
+            if cust and store==1 and arrived and greeted and trading and r['negotiation_open'] and len(staged)==1 and g['side']=='back' and t['primary']['available']:
                 price=g.get('offer'); owned=g.get('owned') is True
                 if type(price) is int and price>=0 and (owned or price<=cash):
                     add('sell_one' if owned else 'buy_one',('出售：' if owned else '买入：')+label,
@@ -249,6 +254,10 @@ class ModelShift(Shift):
         fields=('label','side','owned','offer','count','location')
         public={k:item[k] for k in fields if k in item}
         public['item_ref']=item_ref(item)
+        if item.get('side') in ('front','back'):
+            price=item.get('offer')
+            public['quote_state']=('native_single_quote' if type(price) is int and price>=0 else
+                                    'front_no_single_quote' if item['side']=='front' else 'single_quote_not_visible')
         if enrich and (item.get('side') in ('front','back') or any(x in item.get('label','') for x in ('瓶装水','水壶','水罐'))):
             iid,token=item.get('item_id'),item.get('item_token') or item.get('observation',{}).get('token')
             if iid and token:
@@ -286,7 +295,8 @@ class ModelShift(Shift):
                 continue
             # Mechanism eligibility only: inventory items are options, not ranked or auto-selected.
             at_shelf=cid==shelf
-            can_stage=store==1 and bool(cust and back) and not any(g['side']=='back' for g in goods)
+            can_stage=(store==1 and t['intent'] in ('BUY','SELLNBUY') and bool(cust and back)
+                       and not any(g['side']=='back' for g in goods))
             if at_shelf or can_stage:
                 dest=back if can_stage else stock
                 if not dest:

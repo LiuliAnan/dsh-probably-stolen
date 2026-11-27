@@ -1,6 +1,7 @@
 """DSH-native stdio MCP. No model client, business policy or generic game RPC."""
 from __future__ import annotations
 import argparse
+from collections import Counter
 import hashlib
 import hmac
 import re
@@ -51,6 +52,7 @@ class SkillRun:
         self.lease=None
         self.lease_id=None
         self.ticket=None
+        self.seen_trade_panels=set()
 
     def check_scope(self):
         p=permit(self.root)
@@ -93,6 +95,37 @@ class SkillRun:
         path.mkdir(parents=True,exist_ok=False)
         return Audit(path)
 
+    def visit_options(self,snapshot,options,*,remember=False):
+        """Do not expose dismissal before this visit's settled trade surface has been seen."""
+        visitor=snapshot.get('customer',{})
+        visit=visitor.get('visit_ref')
+        if not visit or visitor.get('intent') not in ('SELL','BUY','SELLNBUY'):
+            return options
+        r=snapshot['readiness']
+        if (remember and visitor.get('arrived') is True and visitor.get('greeting_started') is True
+            and r.get('wait_reason')=='ready' and r.get('counter_goods_complete') is True
+            and r.get('negotiation_open') is True and snapshot.get('negotiation') is not None):
+            self.seen_trade_panels.add(visit)
+        seen=visit in self.seen_trade_panels
+        visitor['trade_panel_observed']=seen
+        return options if seen else {k:v for k,v in options.items() if v['public']['kind']!='dismiss_guest'}
+
+    @staticmethod
+    def ticket_options(snapshot,native):
+        """Short IDs are valid only in this ticket; preflight still compares the full native ID."""
+        counts=Counter()
+        aliases={}
+        options=[]
+        for key, option in native.items():
+            row=option['public']
+            kind=row['kind']
+            counts[kind]+=1
+            alias=f'{kind}:{counts[kind]}'
+            aliases[alias]=key
+            options.append(row|{'option_id':alias})
+        snapshot['options']=options
+        return aliases
+
     def observe(self,lease=None,activation_code=None):
         with self.mutex:
             if self.root is None:
@@ -114,7 +147,8 @@ class SkillRun:
                 if snapshot['day']!=1:
                     return reject('test_day_already_finished')
                 token=uuid4().hex
-                self.ticket=(token,self.clock()+90,frozenset(options))
+                options=self.visit_options(snapshot,options,remember=True)
+                self.ticket=(token,self.clock()+90,self.ticket_options(snapshot,options))
                 audit.log('skill-observation',{'transport':TRANSPORT,'lease_id':self.lease_id,'observation_id':token,'snapshot':snapshot})
                 return {'status':'observed','observation_id':token,'snapshot':snapshot}
             except ERRORS:
@@ -131,9 +165,11 @@ class SkillRun:
                 return reject('skill_lease_required')
             if not isinstance(reason,str) or not reason.strip() or len(reason)>240:
                 return reject('invalid_public_reason')
-            if (self.ticket is None or self.ticket[0]!=observation_id or self.ticket[1]<=self.clock()
-                or not isinstance(option_id,str) or option_id not in self.ticket[2]):
+            if self.ticket is None or self.ticket[0]!=observation_id or self.ticket[1]<=self.clock():
                 return reject('refresh_observation_required')
+            if not isinstance(option_id,str) or option_id not in self.ticket[2]:
+                return reject('option_not_observed_copy_latest')
+            native_id=self.ticket[2][option_id]
             self.ticket=None
             try:
                 scope,grant=self.check_scope()
@@ -152,13 +188,13 @@ class SkillRun:
                 return reject('reservation_failed')
             dispatch_id=audit.path.name
             binding={'dispatch_id':dispatch_id,'observation_id':observation_id,'option_id':option_id,
-                     'lease_id':self.lease_id,'transport':TRANSPORT,'scope':scope}
+                     'native_option_id':native_id,'lease_id':self.lease_id,'transport':TRANSPORT,'scope':scope}
             try:
                 write(lock/'intent.json',binding)
                 audit.log('skill-intent',binding|{'reason':public_reason})
                 head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
                 snapshot,options=head.project(preflight=True)
-                chosen=options.get(option_id)
+                chosen=self.visit_options(snapshot,options).get(native_id)
             except ERRORS:
                 # This block has not called the native mutation callback.
                 result=reject('preflight_unavailable')
