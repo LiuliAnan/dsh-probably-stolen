@@ -1,0 +1,75 @@
+import json
+from pathlib import Path
+from runpy import run_path
+import tempfile
+import unittest
+
+
+REPO=Path(__file__).resolve().parents[1]
+REPORT=run_path(str(REPO/'scripts'/'verify-native-skill.py'))
+
+
+class SkillReview(unittest.TestCase):
+    def test_only_the_same_item_can_realize_margin(self):
+        events=[{'action':'buy_one','item_ref':'i-1','item':'同款水','price':35},
+                {'action':'buy_one','item_ref':'i-2','item':'同款水','price':35},
+                {'action':'sell_one','item_ref':'i-1','item':'同款水','price':30},
+                {'action':'sell_one','item_ref':'i-3','item':'同款水','price':50}]
+        out=REPORT['trade_account'](events)
+        self.assertEqual(out['paid_for_inventory'],70)
+        self.assertEqual(out['realized_gross_before_other_costs'],-5)
+        self.assertEqual(out['cash_tied_in_purchases_not_resold'],35)
+        self.assertEqual(out['sale_proceeds_with_unknown_cost'],50)
+        self.assertIsNone(REPORT['trade_account'](events[:2])['realized_gross_before_other_costs'])
+
+    def test_embedded_observation_proves_next_step_against_local_audit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); scope={'session_id':'native-qa','slot_id':999}
+            def put(name, obj):
+                file=root/name; file.parent.mkdir(parents=True,exist_ok=True)
+                file.write_text(json.dumps(obj),encoding='utf-8')
+            put('result.json',{'slot':999,'sessionId':'session-qa','pending':False,'finished':False,
+                'observations':1,'lookups':0,'followUpObservations':2,'actions':[{'status':'verified'}]*2})
+            put('control/permit.json',{'scope':scope}); put('control/new-game/00006-confirmed-scope.json',scope)
+            put('control/skill-claim.json',{'scope':scope,'lease_id':'claim'}); put('control/STOP.json',{})
+            events=[{'type':'session','id':'session-qa','delegationDepth':0},
+                {'type':'user/message','data':{'source':{'kind':'skill-invocation','name':'pawnshop','form':'instructions'}}}]
+            model=json.loads((REPO/'reference'/'model-route.json').read_text(encoding='utf-8'))
+            def call(step, tool, args, out):
+                cid=f'call-{step}'; evt={'step':step}
+                events.append({'type':'assistant/message','data':evt|{'message':{'source':model,'content':[{
+                    'id':cid,'name':'mcp__pawnshop__'+tool,'arguments':json.dumps(args)}]}}})
+                events.append({'type':'tool/result','data':evt|{'message':{'toolCallId':cid,'content':[{'text':json.dumps(out)}]}}})
+            def observation(i, options):
+                obs={'status':'observed','observation_id':f'obs-{i}','snapshot':{'day':1,'cash':100,'customer':{},'options':options}}
+                put(f'control/skill-audit/observe-{i}/00001-skill-observation.json',obs|{'lease_id':'claim'})
+                return obs
+            def option(kind):
+                return {'kind':kind,'option_id':kind+':1'}
+            def action(i, kind, following):
+                dispatch='act-'+str(i)*32; key=f'control/skill-audit/{dispatch}'; opt=option(kind); rid=f'native-{i}'
+                args={'option_id':opt['option_id'],'observation_id':f'obs-{i}'}
+                out={'status':'verified','native_operation':'action.execute','kind':kind,'dispatch_id':dispatch,
+                     'receipt_id':rid,'after':{},'next':'use_new_observation','next_observation':following}
+                put(key+'/00001-skill-intent.json',args|{'scope':scope,'lease_id':'claim','dispatch_id':dispatch})
+                base={'request_id':rid,'operation':'action.execute'}
+                put(key+'/00002-dispatch-intent.json',base|{'args':{},'identity':scope})
+                put(key+'/00003-dispatch-receipt.json',base|{'request':{'args':{}},'session_id':scope['session_id']})
+                put(key+'/00004-dispatch-effect.json',base|{'observed':True})
+                put(key+'/00005-skill-outcome.json',out)
+                call(i+1,'act',args,out)
+            call(1,'observe',{},observation(1,[option('open_shop')]))
+            action(1,'open_shop',observation(2,[option('call_guest')]))
+            action(2,'call_guest',observation(3,[]))
+            j=root/'sessions/synthetic.jsonl'; j.parent.mkdir(); j.write_text('\n'.join(json.dumps(e) for e in events),encoding='utf-8')
+            review=REPORT['summarize'](root)
+            self.assertEqual(review['follow_up_observations'],2)
+            self.assertIn('历史动作无新版决策摘要',REPORT['markdown'](review))
+            self.assertEqual(review['actions'][0]['next_observation_id'],review['actions'][1]['observation_id'])
+            observation(2,[])
+            with self.assertRaisesRegex(AssertionError,'local observation diverged'):
+                REPORT['summarize'](root)
+
+
+if __name__=='__main__':
+    unittest.main()

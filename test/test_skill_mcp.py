@@ -73,11 +73,14 @@ class SkillProtocol(unittest.TestCase):
     def test_tickets_are_single_use_and_audit_does_not_forge_model_identity(self):
         lease=self.claim(); stale=self.ticket(lease); ticket=self.ticket(lease)
         self.assertEqual(self.act(lease,stale)['ticket_state'],'not_latest')
-        self.assertEqual(self.act(lease,ticket,'a-unseen')['code'],'option_not_observed_copy_latest')
+        missing=self.act(lease,ticket,'a-unseen')
+        self.assertEqual(missing['code'],'option_not_observed_copy_latest')
+        self.assertEqual(missing['available_option_ids'],[OPTION])
         action=self.run.act(lease,ticket,OPTION,f'核对可见状态：{CODE} / {lease}',
             skill.DecisionSummary(alternative=f'无{lease}',uncertainty=f'prefix{CODE}未知'))
         self.assertEqual(action['receipt_id'],'native-fake')
-        self.assertEqual(action['next'],'observe_with_lease')
+        self.assertEqual(action['next'],'use_new_observation')
+        self.assertEqual(action['next_observation']['observation_id'],'obs-3')
         self.head.dispatch.assert_called_once()
         reused=self.act(lease,ticket)
         self.assertEqual(reused['code'],'refresh_observation_required')
@@ -86,6 +89,88 @@ class SkillProtocol(unittest.TestCase):
         evidence=''.join(f.read_text(encoding='utf-8') for f in self.root.glob('skill-audit/**/*.json'))
         self.assertNotIn(lease,evidence);self.assertNotIn(CODE,evidence)
         self.assertNotIn('session_id":"session-',evidence);self.assertIn(skill.TRANSPORT,evidence)
+
+    def test_follow_up_failure_preserves_verified_receipt_without_act_retry(self):
+        lease=self.claim(); ticket=self.ticket(lease)
+        row=({'day':1},{NATIVE:{'public':{'kind':'open_shop'}}})
+        self.head.project.side_effect=[row,skill.Review('post-commit read failed')]
+        out=self.act(lease,ticket)
+        self.assertEqual(out['status'],'verified')
+        self.assertEqual(out['next'],'observe_with_lease')
+        self.assertNotIn('next_observation',out)
+        self.assertEqual(self.act(lease,ticket)['ticket_state'],'consumed')
+        self.head.dispatch.assert_called_once()
+        self.assertFalse((self.root/'pending').exists())
+
+    def test_follow_up_receives_new_options_from_native_state_not_the_old_ticket(self):
+        lease=self.claim(); old=self.ticket(lease)
+        open_=({'day':1},{NATIVE:{'public':{'kind':'open_shop'}}})
+        next_=({'day':1},{'a-2':{'public':{'kind':'call_guest'}}})
+        self.head.project.side_effect=[open_,next_]
+        out=self.act(lease,old)
+        nxt=out['next_observation']
+        self.assertEqual(nxt['snapshot']['options'],[{'kind':'call_guest','option_id':'call_guest:1'}])
+        self.assertNotEqual(old,nxt['observation_id'])
+        self.assertEqual(self.act(lease,old,'call_guest:1')['ticket_state'],'consumed')
+        self.head.dispatch.assert_called_once()
+
+    def test_panel_open_cannot_return_and_close_receipt_shows_return_option(self):
+        lease=self.claim(); ref='i-'+'a'*12
+        def scene(panel):
+            snap={'day':1,'readiness':{'negotiation_open':panel},'counter':[]}
+            ops=({'close':{'public':{'kind':'close_trade'}},'buy':{'public':{'kind':'buy_one','item_ref':ref}}} if panel
+                 else {'return':{'public':{'kind':'return_item','item_ref':ref}}})
+            return snap,ops
+        self.head.project.return_value=scene(True)
+        ticket=self.ticket(lease)
+        refused=self.act(lease,ticket,'return_item:1')
+        self.assertEqual(refused['available_option_ids'],['close_trade:1','buy_one:1'])
+        self.head.dispatch.assert_not_called()
+        self.head.project.side_effect=[scene(True),scene(False),scene(False),({'day':1},{})]
+        self.head.dispatch.side_effect=[{'status':'verified','kind':'close_trade','receipt_id':'native-close'},
+            {'status':'verified','kind':'return_item','receipt_id':'native-return'}]
+        fresh=self.act(lease,ticket,'close_trade:1')['next_observation']
+        self.assertEqual(fresh['snapshot']['options'][0]['option_id'],'return_item:1')
+        self.assertEqual(self.act(lease,fresh['observation_id'],'return_item:1')['receipt_id'],'native-return')
+        self.assertEqual(self.head.dispatch.call_count,2)
+
+    def test_external_stop_during_verified_action_skips_follow_up_read(self):
+        lease=self.claim(); ticket=self.ticket(lease)
+        self.head.project.reset_mock()
+        def finish(_):
+            skill.stop(self.root)
+            return {'status':'verified','kind':'open_shop','receipt_id':'native-fake'}
+        self.head.dispatch.side_effect=finish
+        out=self.act(lease,ticket)
+        self.assertEqual((out['status'],out['next']),('verified','stop'))
+        self.assertNotIn('next_observation',out)
+        self.head.project.assert_called_once_with(preflight=True)
+
+    def test_purchase_cost_follows_exact_item_and_never_overrides_model(self):
+        ref='i-'+'a'*12; other='i-'+'b'*12
+        def water(ref,price=None,owned=False):
+            return {'item_ref':ref,'label':'同款水','owned':owned,'offer':price,
+                    'quote_state':'native_single_quote' if price is not None else 'front_no_single_quote'}
+        lease=self.claim()
+        self.head.project.return_value=({'day':1,'counter':[water(ref,35),water(other)],'customer':{'visit_ref':'v-supplier'}},
+            {NATIVE:{'public':{'kind':'buy_one','item_ref':ref,'price':35}}})
+        ticket=self.ticket(lease)
+        after=({'day':1,'inventory':[water(ref,owned=True),water(other,owned=True)]}, {})
+        self.head.project.side_effect=[self.head.project.return_value,after]
+        self.head.dispatch.return_value={'status':'verified','kind':'buy_one','receipt_id':'r',
+            'after':{'cash_before':100,'cash_after':65,'price':35}}
+        out=self.act(lease,ticket,'buy_one:1')
+        one,two=out['next_observation']['snapshot']['inventory']
+        self.assertEqual(one['verified_purchase_cost'],35)
+        self.assertNotIn('verified_purchase_cost',two)
+        self.head.project.side_effect=None
+        self.head.project.return_value=({'day':1,'counter':[water(ref,30,True),water(other)],'customer':{'visit_ref':'v-buyer'}},
+            {NATIVE:{'public':{'kind':'sell_one','item_ref':ref,'price':30}}})
+        snap=self.run.observe(lease)['snapshot']
+        self.assertEqual(snap['counter'][0]['quoted_less_purchase_cost'],-5)
+        self.assertEqual(snap['counter'][1]['price_evidence']['state'],'unquoted')
+        self.assertEqual(snap['options'][0]['kind'],'sell_one')
+        self.head.dispatch.assert_called_once()
 
     def test_missing_decision_is_logged_and_does_not_dispatch(self):
         lease=self.claim(); ticket=self.ticket(lease)
@@ -124,6 +209,7 @@ class SkillProtocol(unittest.TestCase):
         recorded=submit(ticket)
         model=recorded['model_summary']; deferred,=model['deferred_items']
         self.assertEqual(deferred['prior_same_visit_offer'],41)
+        self.assertEqual(deferred['visible']['price_evidence']['state'],'prior_only')
         self.assertIsNone(deferred['visible']['native_offer'])
         self.assertEqual(deferred['visible']['declared_grade'],'优质水')
         self.assertFalse(deferred['visible']['same_batch_sample_available'])
@@ -134,6 +220,7 @@ class SkillProtocol(unittest.TestCase):
         self.head.project.return_value=(snapshot('v-two',front),choice)
         model=submit(self.ticket(lease))['model_summary']
         self.assertIsNone(model['deferred_items'][0]['prior_same_visit_offer'])
+        self.assertEqual(model['deferred_items'][0]['visible']['price_evidence']['state'],'unquoted')
 
     def test_ticket_ttl_and_preflight_rechecks_option(self):
         lease=self.claim();ticket=self.ticket(lease);self.clock=90

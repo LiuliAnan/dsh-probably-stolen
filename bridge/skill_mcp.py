@@ -62,7 +62,7 @@ def utc_now():
 def item_evidence(item):
     look=item.get('water_appearance',{})
     memory=item.get('water_memory',{})
-    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state') if k in item}|{
+    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state','price_evidence','verified_purchase_cost','quoted_less_purchase_cost') if k in item}|{
         'native_offer':item.get('offer') if item.get('quote_state')=='native_single_quote' else None, 'declared_grade':look.get('declared_label'),
         'appearance':look.get('assessment') if look.get('available') else None,
         'same_batch_sample_available':memory.get('available') is True,
@@ -91,6 +91,7 @@ class SkillRun:
         self.visit_offers={}
         self.activation_code=None
         self.last_consumed=None
+        self.purchase_costs={}
 
     def check_scope(self):
         p=permit(self.root)
@@ -183,6 +184,8 @@ class SkillRun:
                 audit=self.audit('observe')
                 head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
                 snapshot,options=head.project()
+                if self.frozen():
+                    return reject('run_frozen')
                 if snapshot['day']!=1:
                     return reject('test_day_already_finished')
                 self.next_observation+=1
@@ -190,6 +193,7 @@ class SkillRun:
                 options=self.visit_options(snapshot,options,remember=True)
                 aliases=self.ticket_options(snapshot,options)
                 self.record_offers(snapshot)
+                self.attach_trade_facts(snapshot)
                 self.ticket=(token,self.clock()+90,aliases,snapshot)
                 audit.log('skill-observation',{'transport':TRANSPORT,'lease_id':self.lease_id,'observation_id':token,
                     'at':utc_now(),'snapshot':snapshot})
@@ -211,6 +215,38 @@ class SkillRun:
             for item in snapshot.get('counter',[]):
                 if item.get('item_ref') and item.get('quote_state')=='native_single_quote' and type(item.get('offer')) is int:
                     self.visit_offers[item['item_ref']]=item['offer']
+
+    def attach_trade_facts(self,snapshot):
+        """Typed price evidence per item, independent of the tooltip or model's assessment."""
+        for item in snapshot.get('counter',[]):
+            ref=item.get('item_ref')
+            live=item.get('offer') if item.get('quote_state')=='native_single_quote' else None
+            live=live if type(live) is int and live>=0 else None
+            prior=self.visit_offers.get(ref)
+            item['price_evidence']={'state':'current' if live is not None else 'prior_only' if prior is not None else 'unquoted',
+                                    'current_native_price':live,'last_seen_same_visit_price':prior}
+            if item.get('owned') is True and ref in self.purchase_costs:
+                cost=self.purchase_costs[ref]
+                item['verified_purchase_cost']=cost
+                if live is not None:
+                    item['quoted_less_purchase_cost']=live-cost
+        for item in snapshot.get('inventory',[]):
+            ref=item.get('item_ref')
+            if ref in self.purchase_costs:
+                item['verified_purchase_cost']=self.purchase_costs[ref]
+
+    def remember_verified_trade(self,ref,kind,result):
+        if not ref or kind not in ('buy_one','sell_one'):
+            return
+        effect=result.get('after',{})
+        price,before,after=(effect.get(k) for k in ('price','cash_before','cash_after'))
+        if (not all(type(v) is int for v in (price,before,after)) or price<0 or
+                after-before!=price*(1 if kind=='sell_one' else -1)):
+            return
+        if kind=='buy_one':
+            self.purchase_costs[ref]=price
+        else:
+            self.purchase_costs.pop(ref,None)
 
     def redact(self,text):
         return ' '.join(text.split()).replace(self.lease,'[授权已隐去]').replace(self.activation_code,'[授权已隐去]')
@@ -278,7 +314,9 @@ class SkillRun:
                        'not_latest' if observation_id!=self.ticket[0] else 'expired')
                 return self.deny('refresh_observation_required',observation_id,option_id,ticket_state=state)
             if not isinstance(option_id,str) or option_id not in self.ticket[2]:
-                return self.deny('option_not_observed_copy_latest',observation_id,option_id)
+                # Do not invent buttons; expose the current ticket's real alternatives without another read.
+                return self.deny('option_not_observed_copy_latest',observation_id,option_id)|{
+                    'next':'choose_from_current_observation','available_option_ids':list(self.ticket[2])}
             _,_,aliases,observed=self.ticket
             native_id=aliases[option_id]
             self.last_consumed=observation_id
@@ -338,8 +376,20 @@ class SkillRun:
                 lock.rmdir()
             except ERRORS:
                 return {'status':'unknown_after_dispatch','dispatch_id':dispatch_id,'code':'verify_receipt_do_not_retry'}
-            next_step='stop' if result.get('kind')=='finish_night' or result.get('code')=='run_frozen' else 'observe_with_lease'
-            return result|{'dispatch_id':dispatch_id,'next':next_step}
+            reply=result|{'dispatch_id':dispatch_id,'next':'observe_with_lease'}
+            if result.get('kind')=='finish_night' or self.frozen() or result.get('code') in ('run_frozen','operator_paused'):
+                return reply|{'next':'stop'}
+            if result.get('status')=='verified':
+                selected=decision_record['observed']['selected']
+                self.remember_verified_trade(selected.get('item_ref'),result.get('kind'),result)
+                # A read only; the durable receipt has already been recorded. A failed read
+                # does not invalidate the verified action or cause a retry of that action.
+                following=self.observe(lease=lease)
+                if following.get('status')=='observed':
+                    return reply|{'next':'use_new_observation','next_observation':following}
+                if following.get('code') in ('run_frozen','test_day_already_finished'):
+                    return reply|{'next':'stop'}
+            return reply
 
     def frozen_after_reservation(self):
         return any((self.root/name).exists() for name in ('STOP.json','skill-finished.json'))

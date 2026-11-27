@@ -53,7 +53,7 @@ try {
     'tool-subagent','tool-subagent-control','tool-subagent-fork','tool-agent-team','tool-plugin-manager',
     'tool-workflow','tool-web','tool-jobs','tool-goal','tool-todo','mcp-resources']) patch.push({id,disabled:true})
   writeFileSync(overlay,JSON.stringify(patch,null,2))
-  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天，授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整首日，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金，夜结后停。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? '本轮希望覆盖卖水供应：如开门前可展出原版水霓虹灯牌，请优先展出它来招揽卖水客；购买什么仍由你按现场实价和用途判断。' : ''}`
+  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天，授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整首日，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金，夜结后停。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? '本轮希望覆盖卖水供应：如开门前可展出原版水霓虹灯牌，请优先展出它来招揽卖水客；购买什么仍由你按现场实价和用途判断。' : ''}`
   child=spawn(harness,[...base,'--patch',overlay,'--json','--permission-mode','read-only','--approval-policy','never','-'],
     {cwd:work,env,windowsHide:true,stdio:['pipe','pipe','pipe']})
   child.stdin.on('error',()=>{})
@@ -64,7 +64,7 @@ try {
     for(const match of data.toString().matchAll(/\b(ACCOUNT_SIGN_IN_REQUIRED|MISSING_CREDENTIAL|DUPLICATE_ADAPTER|NO_ADAPTER|INVALID_REQUEST)\b/g)) stderrCodes.add(match[0])
   })
   const lookup='mcp__pawnshop__lookup', observe='mcp__pawnshop__observe', act='mcp__pawnshop__act'
-  let observations=0, lookups=0, otherTools=0
+  let observations=0, followUpObservations=0, lookups=0, otherTools=0
   createInterface({input:child.stdout}).on('line',line=>{
     let e
     try { e=JSON.parse(line) } catch { return }
@@ -86,6 +86,7 @@ try {
       const identifier=x=>typeof x==='string' && /^[a-z0-9_-]{1,80}$/i.test(x) ? x : undefined
       const row={status:identifier(r.status)??identifier(e.status),kind:identifier(r.kind),code:identifier(r.code),dispatch:identifier(r.dispatch_id)}
       for(const key of ['day','cash','cash_before','cash_after','price']) if(Number.isInteger(r.after?.[key])) row[key]=r.after[key]
+      if(r.next_observation?.status==='observed') followUpObservations++
       actions.push(row)
       console.log(JSON.stringify({event:'action',...row}))
     }
@@ -96,7 +97,7 @@ try {
     child.once('error',reject)
     child.once('close',(code,signal)=>resolve({code,signal}))
   })
-  const result={...outcome,slot,sessionId,resultKind,cancelled,lookups,observations,otherTools,actions,
+  const result={...outcome,slot,sessionId,resultKind,cancelled,lookups,observations,followUpObservations,otherTools,actions,
     finished:existsSync(join(control,'skill-finished.json')),pending:existsSync(join(control,'pending')),
     stderrCodes:[...stderrCodes]}
   writeFileSync(join(work,'result.json'),JSON.stringify(result,null,2)+'\n')

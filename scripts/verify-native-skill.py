@@ -37,7 +37,7 @@ def public_text(text, credentials):
 
 def visible_item(item):
     look=item.get('water_appearance',{})
-    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state') if k in item}|{
+    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state','price_evidence','verified_purchase_cost','quoted_less_purchase_cost') if k in item}|{
         'native_offer':item.get('offer') if item.get('quote_state')=='native_single_quote' else None,'declared_grade':look.get('declared_label'),
         'appearance':look.get('assessment') if look.get('available') else None,
         'same_batch_sample_available':item.get('water_memory',{}).get('available') is True,
@@ -76,6 +76,36 @@ def check_decision(record, args, snap, option, returned_sources, previous_offers
     return {'at':record['at'],'model_summary':{k:note[k] for k in (
         'reason','alternative','uncertainty','source_ids','unmatched_source_count','unmatched_item_count','deferred_items')},
         'observed':evidence}
+
+
+def trade_account(actions):
+    """Reconcile direct item costs only when both native receipts name the same item."""
+    paid=received=linked_gross=unmatched_sale_revenue=0
+    hold={}
+    linked=[]
+    for row in actions:
+        kind=row['action']
+        if kind not in ('buy_one','sell_one'):
+            continue
+        ref,price=row['item_ref'],row['price']
+        assert ref and type(price) is int and price>=0
+        if kind=='buy_one':
+            assert ref not in hold
+            hold[ref]={'item_ref':ref,'item':row.get('item'),'paid':price}
+            paid+=price
+        else:
+            received+=price
+            if ref in hold:
+                basis=hold.pop(ref)['paid']
+                linked_gross+=price-basis
+                linked.append({'item_ref':ref,'paid':basis,'received':price,'gross_before_other_costs':price-basis})
+            else:
+                unmatched_sale_revenue+=price
+    return {'paid_for_inventory':paid,'sales_received':received,'matched_resales':linked,
+            'realized_gross_before_other_costs':linked_gross if linked else None,
+            'sale_proceeds_with_unknown_cost':unmatched_sale_revenue,
+            'cash_tied_in_purchases_not_resold':sum(r['paid'] for r in hold.values()),
+            'purchases_without_matching_sale':list(hold.values())}
 
 
 def summarize(work):
@@ -121,6 +151,52 @@ def summarize(work):
     supplier_lots={}
     checked=[]
     receipts=set()
+    embedded_observations=0
+    purchase_costs={}
+
+    def record_observation(out,step,*,embedded=False):
+        nonlocal current,visit,last_offers,embedded_observations
+        snap=out['snapshot']
+        current=out['observation_id']
+        assert snap==observation_audit[current], 'journal and local observation diverged'
+        observations[current]=(snap,step)
+        if embedded:
+            embedded_observations+=1
+        active=snap['customer'].get('visit_ref')
+        if active!=visit:
+            visit=active
+            last_offers={}
+        for item in snap.get('counter',[]):
+            if active and item.get('item_ref') and item.get('quote_state')=='native_single_quote' and type(item.get('offer')) is int:
+                last_offers[item['item_ref']]=item['offer']
+        for item in snap.get('counter',[]):
+            ref=item.get('item_ref')
+            if 'price_evidence' in item:
+                live=item.get('offer') if item.get('quote_state')=='native_single_quote' else None
+                live=live if type(live) is int and live>=0 else None
+                prior=last_offers.get(ref)
+                assert item['price_evidence']=={'state':'current' if live is not None else 'prior_only' if prior is not None else 'unquoted',
+                    'current_native_price':live,'last_seen_same_visit_price':prior}
+                expected=purchase_costs.get(ref) if item.get('owned') is True else None
+                assert item.get('verified_purchase_cost')==expected
+                assert item.get('quoted_less_purchase_cost')==(live-expected if live is not None and expected is not None else None)
+        for item in snap.get('inventory',[]):
+            if 'verified_purchase_cost' in item:
+                assert item['verified_purchase_cost']==purchase_costs.get(item.get('item_ref'))
+        if snap['customer'].get('intent') in ('SELL','SELLNBUY'):
+            for item in snap.get('counter',[]):
+                look=item.get('water_appearance',{})
+                if item.get('owned') is not False or not item.get('item_ref') or not look.get('available'):
+                    continue
+                lot=supplier_lots.setdefault(item['item_ref'],{'item_ref':item['item_ref'],'item':item['label'],
+                    'customer':snap['customer']['customer_name'],'declared_label':look.get('declared_label'),
+                    'appearance':look.get('assessment'),'native_quotes':[]})
+                if item.get('visible_tooltip'):
+                    lot['visible_tooltip']=item['visible_tooltip']
+                quote=item.get('offer')
+                if type(quote) is int and item.get('quote_state','native_single_quote')=='native_single_quote' and quote not in lot['native_quotes']:
+                    lot['native_quotes'].append(quote)
+
     for event in events:
         if event['type']!='tool/result':
             continue
@@ -142,30 +218,7 @@ def summarize(work):
             activation=json.loads(raw_args).get('activation_code')
             continue
         if tool==PREFIX+'observe' and out.get('status')=='observed':
-            snap=out['snapshot']
-            current=out['observation_id']
-            assert snap==observation_audit[current], 'journal and local observation diverged'
-            observations[current]=(snap,data['step'])
-            active=snap['customer'].get('visit_ref')
-            if active!=visit:
-                visit=active
-                last_offers={}
-            for item in snap.get('counter',[]):
-                if active and item.get('item_ref') and item.get('quote_state')=='native_single_quote' and type(item.get('offer')) is int:
-                    last_offers[item['item_ref']]=item['offer']
-            if snap['customer'].get('intent') in ('SELL','SELLNBUY'):
-                for item in snap.get('counter',[]):
-                    look=item.get('water_appearance',{})
-                    if item.get('owned') is not False or not item.get('item_ref') or not look.get('available'):
-                        continue
-                    lot=supplier_lots.setdefault(item['item_ref'],{'item_ref':item['item_ref'],'item':item['label'],
-                        'customer':snap['customer']['customer_name'],'declared_label':look.get('declared_label'),
-                        'appearance':look.get('assessment'),'native_quotes':[]})
-                    if item.get('visible_tooltip'):
-                        lot['visible_tooltip']=item['visible_tooltip']
-                    quote=item.get('offer')
-                    if type(quote) is int and item.get('quote_state','native_single_quote')=='native_single_quote' and quote not in lot['native_quotes']:
-                        lot['native_quotes'].append(quote)
+            record_observation(out,data['step'])
         if tool!=PREFIX+'act':
             continue
         args=json.loads(raw_args)
@@ -228,6 +281,11 @@ def summarize(work):
             assert native['args']['expected_price']==after['price']==price
             assert snap['cash']==after['cash_before']
             assert after['cash_after']==after['cash_before']+price*(1 if out['kind']=='sell_one' else -1)
+            ref=opt['item_ref']
+            if out['kind']=='buy_one':
+                purchase_costs[ref]=price
+            else:
+                purchase_costs.pop(ref,None)
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
         if out['kind']=='dismiss_guest':
@@ -248,8 +306,16 @@ def summarize(work):
         entry.update({'native_operation':out['native_operation'],'native_receipt_id':out['receipt_id'],
                       'native_effect_verified':True})
         checked.append(entry); timeline.append(entry)
+        if 'next_observation' in out:
+            assert out['next']=='use_new_observation' and out['kind']!='finish_night'
+            nxt=out['next_observation']
+            assert nxt['status']=='observed' and nxt['observation_id'] not in observations
+            record_observation(nxt,data['step'],embedded=True)
+            entry['next_observation_id']=current
     assert len(checked)==sum(a['status']=='verified' for a in run['actions'])
     assert skill_injected(events)
+    if 'followUpObservations' in run:
+        assert run['followUpObservations']==embedded_observations
     all_intents={p.parent.name for p in (control/'skill-audit').glob('act-*/*-skill-intent.json')}
     orphaned=sorted(all_intents-reconciled_intents)
     for name in orphaned:
@@ -275,9 +341,11 @@ def summarize(work):
                 lot.setdefault('deferred',[]).append({'action':row.get('action'),'status':row['status'],**item})
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
             'finished':run['finished'],'lookups':run['lookups'],'observations':run['observations'],
+            'follow_up_observations':embedded_observations,
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in run['actions'] if r['status']!='verified')),
             'night':after_night,'supplier_lots':list(supplier_lots.values()),'actions':checked,
+            'trade_account':trade_account(checked),
             'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
             'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors)}
 
@@ -288,12 +356,17 @@ def markdown(report):
         return re.sub(r'([\\`*_{}\[\]<>|#!])',r'\\\1',' '.join(str(value).split())) if value is not None else '无'
 
     coverage=report['decision_coverage']
+    account=report['trade_account']
     lines=[f"# 水商测试档 {report['slot']} · 决策复盘",'',
            '模型：'+text(report['model']['provider']+' / '+report['model']['model']),
            f"已核实动作的摘要：{coverage['verified_with_summary']}/{coverage['verified_total']}；"
            f"未执行：{len(report['no_dispatch'])}；未知或未对上：{len(report['unknown_or_unlinked'])}。",'',
            '这里只记录模型主动填写的公开决策摘要；原版现场和回执单列，不代表赞同模型判断。',
            '标签／颜色不是试纸测量，估值不是报价；历史单价不是当前单价。','',
+           f"采购支出：{account['paid_for_inventory']}；销售实收：{account['sales_received']}；"
+           f"未匹配到转售的采购占款：{account['cash_tied_in_purchases_not_resold']}。",
+           ('无可配对的已实现转售毛利。' if account['realized_gross_before_other_costs'] is None else
+            f"同件已实现买卖差额：{account['realized_gross_before_other_costs']}（未扣其他直接费用，不是净利润）。"),'',
            '## 卖水货品', '']
     for lot in report['supplier_lots']:
         lines.append(f"- {text(lot['item_ref'])} · {text(lot['item'])} · {text(lot['declared_label'])} · "
@@ -325,12 +398,19 @@ def markdown(report):
                 lines.append(f"- 所选货品：{text(item['item_ref'])}，当前实价 {text(item['native_offer'])}，"
                              f"标签 {text(item['declared_grade'])}，外观 {text(item['appearance'])}，"
                              f"同批历史测量：{'有' if item['same_batch_sample_available'] else '无'}。")
-        elif row['status']=='verified':
-            lines.append('- 此历史动作无新版决策摘要。')
+                if 'price_evidence' in item:
+                    price=item['price_evidence']
+                    lines.append(f"- 报价状态：{text(price['state'])}；本客最近看到的原版单价："
+                                 f"{text(price['last_seen_same_visit_price'])}。")
+                if 'verified_purchase_cost' in item:
+                    lines.append(f"- 本件核验采购成本：{text(item['verified_purchase_cost'])}；"
+                                 f"当前报价减采购成本：{text(item.get('quoted_less_purchase_cost'))}（未扣其他成本）。")
             for skip in note['deferred_items']:
                 v=skip['visible']
                 lines.append(f"- 未选 {text(v['label'])}（{text(v['item_ref'])}）：{text(skip['model_reason'])}；"
                              f"当前单价 {text(v['native_offer'])}；同访次历史单价 {text(skip['prior_same_visit_offer'])}。")
+        elif row['status']=='verified':
+            lines.append('- 此历史动作无新版决策摘要。')
         if 'cash_after' in row or 'cash' in row:
             lines.append(f"- 原版核实动作后现金：{text(row.get('cash_after',row.get('cash')))}。")
         lines.append('')
