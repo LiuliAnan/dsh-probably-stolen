@@ -39,7 +39,7 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 每次 `act` 随工具调用提交简短的公开经营理由、未选方案和未知信息；有查攻略就填实际返回的来源 ID，退货或送客时可以用当前 `item_ref` 逐件说明原因。MCP 在调用原版之前保存这份摘要及**分开的现场证据**，包括现金、顾客、本次选项、原版单价、标签、外观和同批历史测量是否可用。当前单价与同一次接待此前见过的单价分列；两者都没有时，不把估值写成报价。即使原版没接到操作或回执未知，已写入的意图也保留。旧版没有这些数据的动作标为缺失，不补编理由。
 
-这里记录的是模型主动给出的可核对说明，**不是内部思维链**，也不是自动认可判断正确。例：模型说「无价差」但现场从未出现该件单价，复盘应判定为**未询价**，不能把模型文字当作事实。短观察编号每步只用一次。每项核验成功的非终止动作最多附带一次只读 `next_observation`；直接用这份新观察，只有提示 `observe_with_lease` 时才手动刷新。若读失败，原版已核验回执仍然有效，不重发原操作。暂停、夜结和未知回执不发新票据。
+这里记录的是模型主动给出的可核对说明，**不是内部思维链**，也不是自动认可判断正确。例：模型说「无价差」但现场从未出现该件单价，复盘应判定为**未询价**，不能把模型文字当作事实。短观察编号每步只用一次。核验成功的非终止动作、原版状态改变导致未下发的动作，最多附带一次只读 `next_observation`；直接用这份新观察，只有提示 `observe_with_lease` 时才手动刷新。若读失败，原版已核验回执仍然有效，不重发原操作。暂停、夜结和未知回执不发新票据。
 
 ### 避免误把成交额当利润
 
@@ -51,7 +51,7 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 ### 实机复测入口
 
-只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 可选，只在会话里建议优先展出水霓虹灯牌，以便覆盖自然来的供货顾客。
+只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 建议优先展出水霓虹灯牌、覆盖供货顾客；`--focus-retail` 建议用可出售的开局库存引流、验证销售回款。`--focus-display-notice` 专门复测营业中补陈列引发的原版说明与夜结；`--focus-counter-occlusion` 关注自然出现的多件供货与议价板遮挡。测试重点互斥，都不强制具体交易或生成顾客。
 
 ```powershell
 node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
@@ -60,4 +60,6 @@ node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
   'E:/SteamLibrary/steamapps/common/Probably Stolen' --confirm-named-test --focus-supplier
 ```
 
-终点用 `scripts/verify-native-skill.py <脚本输出的 work 目录>` 复核：普通会话的模型来源、最新观察中的选项、执行参数、原版回执和核验效果必须能对应上。不要把私有 `sessions/` 或 `control/` 当报告分享；可用 `--summary <新 JSON 文件>` 和 `--markdown <新 Markdown 文件>` 输出脱敏的复盘（可同时使用）；用 `--protected-saves <哈希清单>` 一并核对保护档。Markdown 适合读逐件放弃原因和操作时间线，JSON 含决策覆盖率、护栏拒绝与原版回执 ID。
+若轮次已结束且复核没有未知回执，`scripts/park-native-skill.py <配置> <work> --confirm-only-qa-exit` 可正常退出该独立档以准备复测；它不会加载存档或开始次日。若在夜结前停于已知的「展示次日生效」提示，可加 `--park-known-display-notice`；若停在已证实遮挡了前柜可见性的同一访次，可用 `--park-known-counter-occlusion`。脚本须核对原版现场和本轮审计，不能把该轮标成完成。
+
+终点用 `scripts/verify-native-skill.py <脚本输出的 work 目录>` 复核：普通会话的模型来源、最新观察中的选项、执行参数、原版回执和核验效果必须能对应上。不要把私有 `sessions/` 或 `control/` 当报告分享；可用 `--summary <新 JSON 文件>` 和 `--markdown <新 Markdown 文件>` 输出脱敏的复盘（可同时使用）；用 `--protected-saves <哈希清单>` 一并核对保护档。Markdown 适合读逐件放弃原因和操作时间线，JSON 含决策覆盖率、护栏拒绝与原版回执 ID。DSH 命令行上的长结果只是可能被截断的预览；以完整会话日志和原版审计为准，不用预览计算成交数。

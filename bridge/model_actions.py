@@ -20,6 +20,7 @@ if __name__ == '__main__':
 from shopkeeper import arm, permit, read, scope_receipt, write
 
 MODEL = read(Path(__file__).resolve().parents[1]/'reference'/'model-route.json')
+DISPLAY_NOTICE='当日营业开始后放入展示柜的物品，要到第二天才会生效。请在开店前布置好展示柜。'
 RUN_NAME = re.compile(r'APIbridge-test-DSH-ModelQA-[a-f0-9]{10}\Z')
 UUID = r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}'
 
@@ -39,6 +40,11 @@ def reject(code):
 def amount(text):
     match = CREDIT.fullmatch(text) if isinstance(text,str) else None
     return int(match[1]) if match else None
+
+
+def display_notice_visible(rows):
+    return any(isinstance(row,dict) and row.get('source')=='currently_rendered_text'
+               and row.get('text')==DISPLAY_NOTICE for row in rows)
 
 
 def item_ref(item):
@@ -129,6 +135,8 @@ class ModelShift(Shift):
                 'night_report':panel.get('night_report_texts',[])[:16] if active_report else []}
         if self.mode=='shift':
             self.shift_options(public,add,shop,trade,panel,day,store,cust,cash,ready,goods,safe,empty,blocking,active_report,preflight)
+        if public.get('modal'):
+            options={key:o for key,o in options.items() if o['public']['kind']=='ack_display_notice'}
         public['options']=[o['public'] for o in options.values()]
         return public,options
 
@@ -166,6 +174,22 @@ class ModelShift(Shift):
                             'unexplained_cash_delta':0}
         if active_report:
             return # Closing evidence stays on-screen; no transition to day 2.
+        # Recognize one documented informational modal, not any generic confirmation.
+        confirm=unique(lambda x:x['id'].startswith('button:') and x['label']=='确认')
+        if actions.get('complete') is True and confirm and all(x is confirm or x['id'].startswith('control_hints:') for x in clicks):
+            text=self.state('texts')
+            if text.get('complete') is True and display_notice_visible(text['data']):
+                public['modal']={'kind':'display_takes_effect_tomorrow','text':DISPLAY_NOTICE}
+                def notice_dismissed():
+                    view=self.state('texts')
+                    if view.get('complete') is True and not display_notice_visible(view['data']):
+                        after=self.state('run',True)['data']
+                        if after['day_counter']==day and self.trade()['cash']==cash:
+                            return {'display_notice_no_longer_visible':True,'day':day,'cash':cash}
+                click('ack_display_notice','确认原版展示柜说明（不结束营业）',confirm,notice_dismissed)
+            else:
+                public['modal']={'kind':'unclassified_native_confirmation'}
+            return
         arrived=t.get('arrived') is True
         greeted=t.get('greeting_started') is True
         intent=t.get('intent')
@@ -215,9 +239,16 @@ class ModelShift(Shift):
         if (store in (1,2) and not r['negotiation_open'] and r['can_arrange'] and safe
             and not blocking and (not cust or (arrived and greeted))):
             self.inventory_options(public,add,t,store,cust,goods,preflight)
-        if not safe or night.get('available') or blocking:
+        if night.get('available') or blocking:
             return
         staged=[g for g in goods if g['side']=='back']
+        # The negotiation tablet can cover unrelated front goods. For just one staged
+        # item the native trade operation separately verifies actual target count,
+        # identity, ownership and expected quote before invoking the original button.
+        # Full projection remains required for stock moves, departure, and closure.
+        primary=t['primary']
+        if not safe and not (r['negotiation_open'] and len(staged)==1 and primary.get('available') is True):
+            return
         stock=t.get('containers',{}).get('stock')
         for g in goods[:25]:
             iid,tok=g.get('item_id'),g.get('item_token')
@@ -225,14 +256,14 @@ class ModelShift(Shift):
                 continue
             label=g['label']; item={'item_id':iid,'item_token':tok}
             detail={'item':label,'item_ref':item_ref(g),'side':g['side'],'count':g.get('count')}
-            if g.get('owned') is True and stock and not r['negotiation_open'] and r['can_arrange']:
+            if safe and g.get('owned') is True and stock and not r['negotiation_open'] and r['can_arrange']:
                 def stowed(iid=iid):
                     if not any(x['item_id']==iid for x in self.trade()['goods']):
                         items=self.state('items')['data']
                         if any(x['item_id']==iid and x.get('container_id')==stock for x in items):
                             return {'destination':'stock','item_id':iid}
                 add('stow_owned','收入库存：'+label,'items.move',{'container_id':stock,**item},stowed,detail)
-            if cust and store==1 and arrived and greeted and trading and not r['negotiation_open'] and r['can_arrange'] and g.get('owned') is False:
+            if safe and cust and store==1 and arrived and greeted and trading and not r['negotiation_open'] and r['can_arrange'] and g.get('owned') is False:
                 back=g['side']=='back'
                 if back or (g['side']=='front' and not staged and g.get('count')==1):
                     side='front' if back else 'back'
@@ -242,9 +273,15 @@ class ModelShift(Shift):
                             return {'side':side,'item_id':iid}
                     add('return_item' if back else 'stage_for_quote',('退回：' if back else '摆一件到后柜，再打开议价查单价：')+label,
                         'trade.stage',{'customer_id':cust,'side':side,**item},moved,detail)
-            if cust and store==1 and arrived and greeted and trading and r['negotiation_open'] and len(staged)==1 and g['side']=='back' and t['primary']['available']:
-                price=g.get('offer'); owned=g.get('owned') is True
-                if type(price) is int and price>=0 and (owned or price<=cash):
+            if (cust and store==1 and arrived and greeted and r['negotiation_open'] and len(staged)==1
+                    and g['side']=='back' and primary.get('available') is True and isinstance(g.get('owned'),bool)):
+                price=g.get('offer'); owned=g['owned']
+                wanted=('BUY','SELLNBUY') if owned else ('SELL','SELLNBUY')
+                verb='出售' if owned else '购买'
+                native_confirms_single=(g.get('count')==1 and isinstance(primary.get('label'),str)
+                    and re.fullmatch(verb+r'\s*1\s*(?:件)?\s*物品',primary['label']) is not None)
+                if (intent in wanted and (safe or native_confirms_single) and type(price) is int and price>=0
+                        and (owned or price<=cash)):
                     add('sell_one' if owned else 'buy_one',('出售：' if owned else '买入：')+label,
                         'trade.sell' if owned else 'trade.buy', {'customer_id':cust,'expected_price':price,**item},
                         extra={**detail,'price':price})
@@ -258,7 +295,7 @@ class ModelShift(Shift):
             price=item.get('offer')
             public['quote_state']=('native_single_quote' if type(price) is int and price>=0 else
                                     'front_no_single_quote' if item['side']=='front' else 'single_quote_not_visible')
-        if enrich and (item.get('side') in ('front','back') or any(x in item.get('label','') for x in ('瓶装水','水壶','水罐'))):
+        if enrich and (item.get('side') in ('front','back') or any(x in item.get('label','') for x in ('瓶装水','桶装水','水桶','水壶','水罐'))):
             iid,token=item.get('item_id'),item.get('item_token') or item.get('observation',{}).get('token')
             if iid and token:
                 try:

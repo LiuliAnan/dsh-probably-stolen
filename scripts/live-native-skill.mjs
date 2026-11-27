@@ -5,12 +5,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { actionProjection, collectSessionTelemetry } from './native-skill-telemetry.mjs'
 
 // Harness launcher only. It never chooses or issues a gameplay action.
 const [harness,python,config,game,confirm,focus]=process.argv.slice(2)
-assert((process.argv.length===7 || process.argv.length===8 && focus==='--focus-supplier') && [harness,python,config,game].every(x=>x&&isAbsolute(x)&&existsSync(x)) &&
+const focusPrompts={
+  '--focus-supplier':'本轮希望覆盖卖水供应：如开门前可展出原版水霓虹灯牌，请优先展出它来招揽卖水客；购买什么仍由你按现场实价和用途判断。',
+  '--focus-retail':'本轮目标是验证回款：如有适合出售的开局库存，优先用商品展示吸引买家，而不是只展供货招牌；实际卖什么由你按买家的需求、可见质量和原版买方出价决定。对无明确销路的额外库存控制规模；有合理回款路径时也不要一律拒收。',
+  '--focus-display-notice':'本次另需复现原版营业中补陈列的说明：正常接待并处理报价，所有顾客接待完后、关店前，从可用选项中选合适的自有商品补一次展示；如果原版出现已识别的说明 “当天上架明天生效”，确认后仍要继续原版清洁及夜结。商品和交易仍由你决定。',
+  '--focus-counter-occlusion':'本轮关注天然出现的多件供货：完整观察后，优先给一种有可能周转的商品做单件询价。如果议价板遮挡前柜，仍看原版明确的单件报价和可用买卖选项，值不值得成交由你决定；关面板后再完整清点、收柜和送客。没有这种客人就照常营业和夜结，不要为制造遮挡反复操作。',
+}
+assert((process.argv.length===7 || process.argv.length===8 && Object.hasOwn(focusPrompts,focus)) && [harness,python,config,game].every(x=>x&&isAbsolute(x)&&existsSync(x)) &&
   confirm==='--confirm-named-test',
-  'Usage: node scripts/live-native-skill.mjs <Harness.exe> <Python.exe> <config.json> <game-directory> --confirm-named-test [--focus-supplier]')
+  `Usage: node scripts/live-native-skill.mjs <Harness.exe> <Python.exe> <config.json> <game-directory> --confirm-named-test [${Object.keys(focusPrompts).join('|')}]`)
 const repo=fileURLToPath(new URL('../',import.meta.url)), tag=randomUUID().slice(0,12)
 const profile=`pawnshop-native-live-${tag}`, work=join(repo,'.local',profile), control=join(work,'control'), overlay=join(work,'overlay.json')
 const journalRoot=join(work,'sessions'), skillServer=join(repo,'bridge','skill_mcp.py')
@@ -53,18 +60,18 @@ try {
     'tool-subagent','tool-subagent-control','tool-subagent-fork','tool-agent-team','tool-plugin-manager',
     'tool-workflow','tool-web','tool-jobs','tool-goal','tool-todo','mcp-resources']) patch.push({id,disabled:true})
   writeFileSync(overlay,JSON.stringify(patch,null,2))
-  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天，授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整首日，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金，夜结后停。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? '本轮希望覆盖卖水供应：如开门前可展出原版水霓虹灯牌，请优先展出它来招揽卖水客；购买什么仍由你按现场实价和用途判断。' : ''}`
+  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天，授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整首日，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金，夜结后停。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? focusPrompts[focus] : ''}`
   child=spawn(harness,[...base,'--patch',overlay,'--json','--permission-mode','read-only','--approval-policy','never','-'],
     {cwd:work,env,windowsHide:true,stdio:['pipe','pipe','pipe']})
   child.stdin.on('error',()=>{})
   child.stdin.end(task,'utf8')
-  const stderrCodes=new Set(), toolCalls=new Map(), actions=[]
+  const stderrCodes=new Set(), toolCalls=new Map()
   let sessionId, resultKind
   child.stderr.on('data',data=>{
     for(const match of data.toString().matchAll(/\b(ACCOUNT_SIGN_IN_REQUIRED|MISSING_CREDENTIAL|DUPLICATE_ADAPTER|NO_ADAPTER|INVALID_REQUEST)\b/g)) stderrCodes.add(match[0])
   })
   const lookup='mcp__pawnshop__lookup', observe='mcp__pawnshop__observe', act='mcp__pawnshop__act'
-  let observations=0, followUpObservations=0, lookups=0, otherTools=0
+  let otherTools=0, previewOmissions=0
   createInterface({input:child.stdout}).on('line',line=>{
     let e
     try { e=JSON.parse(line) } catch { return }
@@ -78,16 +85,10 @@ try {
     }
     if(e.type==='tool_result') {
       const tool=toolCalls.get(e.callId)
-      if(tool===lookup) lookups++
-      if(tool===observe) observations++
       if(tool!==act) return
-      let r={}
-      try { r=JSON.parse(e.result) } catch {}
-      const identifier=x=>typeof x==='string' && /^[a-z0-9_-]{1,80}$/i.test(x) ? x : undefined
-      const row={status:identifier(r.status)??identifier(e.status),kind:identifier(r.kind),code:identifier(r.code),dispatch:identifier(r.dispatch_id)}
-      for(const key of ['day','cash','cash_before','cash_after','price']) if(Number.isInteger(r.after?.[key])) row[key]=r.after[key]
-      if(r.next_observation?.status==='observed') followUpObservations++
-      actions.push(row)
+      let row
+      try { row=actionProjection(JSON.parse(e.result)) } catch {}
+      if(!row){previewOmissions++; row={status:'journal_pending'}}
       console.log(JSON.stringify({event:'action',...row}))
     }
     if(e.type==='final') resultKind=e.reason?.kind
@@ -97,12 +98,17 @@ try {
     child.once('error',reject)
     child.once('close',(code,signal)=>resolve({code,signal}))
   })
-  const result={...outcome,slot,sessionId,resultKind,cancelled,lookups,observations,followUpObservations,otherTools,actions,
+  let telemetry, telemetryError
+  try { telemetry=collectSessionTelemetry(journalRoot,sessionId) }
+  catch(e){telemetryError=/^native_skill_journal_[a-z_]+$/.test(e.message)?e.message:'native_skill_journal_unavailable'}
+  const result={...outcome,slot,sessionId,resultKind,cancelled,focus:focus??null,
+    ...telemetry, otherTools:Math.max(otherTools,telemetry?.otherTools??0),
+    telemetrySource:telemetry?'dsh_persisted_journal':undefined,telemetryError,previewOmissions,
     finished:existsSync(join(control,'skill-finished.json')),pending:existsSync(join(control,'pending')),
     stderrCodes:[...stderrCodes]}
   writeFileSync(join(work,'result.json'),JSON.stringify(result,null,2)+'\n')
-  console.log(JSON.stringify({event:'ended',...result,actions:actions.length}))
-  if(result.code!==0||!result.finished||result.pending||otherTools) process.exitCode=1
+  console.log(JSON.stringify({event:'ended',...result,actions:result.actions?.length}))
+  if(result.code!==0||!result.finished||result.pending||result.otherTools||telemetryError) process.exitCode=1
 } finally {
   clearTimeout(timeout)
   stop()

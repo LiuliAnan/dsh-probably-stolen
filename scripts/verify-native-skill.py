@@ -108,6 +108,19 @@ def trade_account(actions):
             'purchases_without_matching_sale':list(hold.values())}
 
 
+def obscured_single_quote(snapshot):
+    ready=snapshot.get('readiness',{})
+    primary=snapshot.get('negotiation',{}).get('primary',{}) or {}
+    if (ready.get('counter_goods_complete') is not False or ready.get('negotiation_open') is not True
+            or primary.get('available') is not True):
+        return None
+    label=primary.get('label')
+    match=re.fullmatch(r'(购买|出售)\s*1\s*(?:件)?\s*物品',label) if isinstance(label,str) else None
+    if not match:
+        return None
+    return 'buy_one' if match[1]=='购买' else 'sell_one'
+
+
 def summarize(work):
     run = read(work/'result.json')
     control = work/'control'
@@ -152,6 +165,9 @@ def summarize(work):
     checked=[]
     receipts=set()
     embedded_observations=0
+    embedded_ids=set()
+    used_embedded_ids=set()
+    journal_actions=[]
     purchase_costs={}
 
     def record_observation(out,step,*,embedded=False):
@@ -162,6 +178,7 @@ def summarize(work):
         observations[current]=(snap,step)
         if embedded:
             embedded_observations+=1
+            embedded_ids.add(current)
         active=snap['customer'].get('visit_ref')
         if active!=visit:
             visit=active
@@ -197,6 +214,15 @@ def summarize(work):
                 if type(quote) is int and item.get('quote_state','native_single_quote')=='native_single_quote' and quote not in lot['native_quotes']:
                     lot['native_quotes'].append(quote)
 
+    def attach_follow_up(out,entry,step):
+        if 'next_observation' not in out:
+            return
+        assert out['next']=='use_new_observation' and out.get('kind')!='finish_night'
+        nxt=out['next_observation']
+        assert nxt['status']=='observed' and nxt['observation_id'] not in observations
+        record_observation(nxt,step,embedded=True)
+        entry['next_observation_id']=current
+
     for event in events:
         if event['type']!='tool/result':
             continue
@@ -206,6 +232,8 @@ def summarize(work):
             continue
         if msg.get('isError'):
             tool_errors[tool.rsplit('__',1)[-1]]+=1
+            if tool==PREFIX+'act':
+                journal_actions.append({'status':'tool_error'})
             continue
         try:
             out=json.loads(msg['content'][0]['text'])
@@ -225,6 +253,7 @@ def summarize(work):
         status=out.get('status')
         dispatch=out.get('dispatch_id')
         entry={'status':status,'model_step':data['step']}
+        journal_actions.append({k:out[v] for k,v in (('status','status'),('kind','kind'),('code','code'),('dispatch','dispatch_id')) if v in out})
         if dispatch:
             assert re.fullmatch(r'act-[0-9a-f]{32}',dispatch) and dispatch not in reconciled_intents
             audit=control/'skill-audit'/dispatch
@@ -242,6 +271,8 @@ def summarize(work):
             if 'decision' in binding:
                 entry['decision']=check_decision(binding['decision'],args,snap,opt,actual_sources,last_offers,
                                                  [x for x in (args.get('lease'),activation) if x])
+            if current in embedded_ids:
+                used_embedded_ids.add(current)
             consumed_by[current]=data['step']
             current=None # An intent consumes the observation ticket even if native preflight rejects it.
         if status=='rejected_no_dispatch':
@@ -259,6 +290,7 @@ def summarize(work):
             if out.get('ticket_state') in ('consumed','not_latest','expired','no_active_ticket'):
                 entry['ticket_state']=out['ticket_state']
             not_executed.append(entry); timeline.append(entry)
+            attach_follow_up(out,entry,data['step'])
             continue
         if status=='unknown_after_dispatch':
             entry['code']=out.get('code')
@@ -281,6 +313,12 @@ def summarize(work):
             assert native['args']['expected_price']==after['price']==price
             assert snap['cash']==after['cash_before']
             assert after['cash_after']==after['cash_before']+price*(1 if out['kind']=='sell_one' else -1)
+            if snap.get('readiness',{}).get('counter_goods_complete') is False:
+                assert obscured_single_quote(snap)==out['kind'], 'no exact native single-item confirmation under occlusion'
+                [staged]=[item for item in snap['counter'] if item['side']=='back']
+                assert staged['item_ref']==opt['item_ref'] and staged['offer']==price and staged['count']==1
+                assert staged['owned'] is (out['kind']=='sell_one')
+                entry['single_trade_under_occlusion']=True
             ref=opt['item_ref']
             if out['kind']=='buy_one':
                 purchase_costs[ref]=price
@@ -293,6 +331,11 @@ def summarize(work):
             if 'trade_panel_observed' in customer:
                 assert customer['trade_panel_observed'] is True
             assert not any(x.get('owned') or x.get('side')=='back' for x in snap['counter'])
+        if out['kind']=='ack_display_notice':
+            assert snap['modal']['kind']=='display_takes_effect_tomorrow'
+            entry['visible_notice']=snap['modal']['text']
+            assert out['after']['display_notice_no_longer_visible'] is True
+            assert out['after']['day']==snap['day'] and out['after']['cash']==snap['cash']
         if out['kind'] in ('close_shop','finish_night'):
             assert not snap['counter'] and snap['readiness']['counter_goods_complete']
         selected=next((i for i in snap.get('counter',[]) if i['item_ref']==opt.get('item_ref')), {})
@@ -306,16 +349,26 @@ def summarize(work):
         entry.update({'native_operation':out['native_operation'],'native_receipt_id':out['receipt_id'],
                       'native_effect_verified':True})
         checked.append(entry); timeline.append(entry)
-        if 'next_observation' in out:
-            assert out['next']=='use_new_observation' and out['kind']!='finish_night'
-            nxt=out['next_observation']
-            assert nxt['status']=='observed' and nxt['observation_id'] not in observations
-            record_observation(nxt,data['step'],embedded=True)
-            entry['next_observation_id']=current
-    assert len(checked)==sum(a['status']=='verified' for a in run['actions'])
+        attach_follow_up(out,entry,data['step'])
     assert skill_injected(events)
+    logged_actions=run['actions']
+    assert len(logged_actions)==len(journal_actions)
+    journal_recoveries=0
+    for logged,actual in zip(logged_actions,journal_actions,strict=True):
+        if run.get('telemetrySource')=='dsh_persisted_journal':
+            assert {k:v for k,v in logged.items() if k in ('status','kind','code','dispatch')}==actual
+            continue
+        if run.get('telemetrySource') is None and logged['status']=='completed' and len(logged)==1:
+            # Before journal telemetry, the DSH CLI cropped long previews; 'completed' was
+            # a tool-transport status, not a native receipt. Reconstruct from the full journal.
+            journal_recoveries+=1
+            continue
+        if run.get('telemetrySource') is None and logged['status']=='failed' and actual['status']=='tool_error':
+            continue
+        assert all(logged.get(k)==v for k,v in actual.items() if k in logged or k=='status'), 'launcher and journal action differ'
     if 'followUpObservations' in run:
-        assert run['followUpObservations']==embedded_observations
+        missed=embedded_observations-run['followUpObservations']
+        assert 0<=missed<=journal_recoveries
     all_intents={p.parent.name for p in (control/'skill-audit').glob('act-*/*-skill-intent.json')}
     orphaned=sorted(all_intents-reconciled_intents)
     for name in orphaned:
@@ -339,11 +392,16 @@ def summarize(work):
             lot=supplier_lots.get(item['visible']['item_ref'])
             if lot is not None:
                 lot.setdefault('deferred',[]).append({'action':row.get('action'),'status':row['status'],**item})
+    obscured_quotes=[(snap,kind) for snap,_ in observations.values() if (kind:=obscured_single_quote(snap))]
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
             'finished':run['finished'],'lookups':run['lookups'],'observations':run['observations'],
-            'follow_up_observations':embedded_observations,
+            'follow_up_observations':embedded_observations,'follow_up_tickets_used':len(used_embedded_ids),
+            'occlusion_checks':{'observed_single_buttons':len(obscured_quotes),
+                'observed_single_options':sum(any(o['kind']==kind for o in snap['options']) for snap,kind in obscured_quotes),
+                'verified_single_trades':sum(r.get('single_trade_under_occlusion') is True for r in checked)},
+            'cli_preview_actions_recovered':journal_recoveries,'cli_preview_omissions':run.get('previewOmissions',0),
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
-            'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in run['actions'] if r['status']!='verified')),
+            'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in journal_actions if r['status']!='verified')),
             'night':after_night,'supplier_lots':list(supplier_lots.values()),'actions':checked,
             'trade_account':trade_account(checked),
             'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
@@ -367,7 +425,12 @@ def markdown(report):
            f"未匹配到转售的采购占款：{account['cash_tied_in_purchases_not_resold']}。",
            ('无可配对的已实现转售毛利。' if account['realized_gross_before_other_costs'] is None else
             f"同件已实现买卖差额：{account['realized_gross_before_other_costs']}（未扣其他直接费用，不是净利润）。"),'',
-           '## 卖水货品', '']
+           ]
+    if occlusion:=report.get('occlusion_checks'):
+        lines.extend([f"前柜投影不完整时：看到原版单件按钮的观察 {occlusion['observed_single_buttons']}；"
+                      f"成功生成对应指定单件选项的观察 {occlusion['observed_single_options']}；"
+                      f"核实成交 {occlusion['verified_single_trades']}。",''])
+    lines.extend(['## 卖水货品',''])
     for lot in report['supplier_lots']:
         lines.append(f"- {text(lot['item_ref'])} · {text(lot['item'])} · {text(lot['declared_label'])} · "
                      f"外观：{text(lot['appearance'])}；原版单价：{text(lot['native_quotes'] or None)}；"
@@ -384,6 +447,10 @@ def markdown(report):
         lines.extend([f"### 模型步 {row['model_step']} · {text(row.get('action') or row.get('code'))}",
                       f"- 结果：{text(row['status'])}；观察：{text(row.get('observation_id'))}；选项：{text(row.get('option_id'))}；"
                       f"原版回执：{text(row.get('native_receipt_id'))}。"])
+        if row.get('single_trade_under_occlusion'):
+            lines.append('- 前柜投影视野不完整；已用原版单件按钮、唯一后柜货和该件报价核验。')
+        if 'visible_notice' in row:
+            lines.append(f"- 已核验原版提示关闭：{text(row['visible_notice'])}")
         if 'ticket_consumed_at_step' in row:
             lines.append(f"- 未执行原因：这张观察票据已由模型步 {row['ticket_consumed_at_step']} 的操作使用；需要重新观察。")
         decision=row.get('decision')

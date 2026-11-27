@@ -22,6 +22,17 @@ class SkillReview(unittest.TestCase):
         self.assertEqual(out['sale_proceeds_with_unknown_cost'],50)
         self.assertIsNone(REPORT['trade_account'](events[:2])['realized_gross_before_other_costs'])
 
+    def test_obscured_single_quote_in_review_requires_native_exact_count(self):
+        check=REPORT['obscured_single_quote']
+        ready={'counter_goods_complete':False,'negotiation_open':True}
+        def observation(label,available=True,readiness=ready):
+            return {'readiness':readiness,'negotiation':{'primary':{'available':available,'label':label}}}
+        self.assertEqual(check(observation('购买1物品')),'buy_one')
+        self.assertEqual(check(observation('出售 1 件物品')),'sell_one')
+        self.assertIsNone(check(observation('购买11物品')))
+        self.assertIsNone(check(observation('购买1物品',available=False)))
+        self.assertIsNone(check(observation('出售1物品',readiness=ready|{'counter_goods_complete':True})))
+
     def test_embedded_observation_proves_next_step_against_local_audit(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); scope={'session_id':'native-qa','slot_id':999}
@@ -66,6 +77,13 @@ class SkillReview(unittest.TestCase):
             self.assertEqual(review['follow_up_observations'],2)
             self.assertIn('历史动作无新版决策摘要',REPORT['markdown'](review))
             self.assertEqual(review['actions'][0]['next_observation_id'],review['actions'][1]['observation_id'])
+            run=json.loads((root/'result.json').read_text(encoding='utf-8'))
+            run['actions'][1]={'status':'completed'} # legacy DSH preview was cut
+            run['followUpObservations']=1
+            put('result.json',run)
+            recovered=REPORT['summarize'](root)
+            self.assertEqual(recovered['cli_preview_actions_recovered'],1)
+            self.assertEqual(recovered['nonverified_actions'],{})
             observation(2,[])
             with self.assertRaisesRegex(AssertionError,'local observation diverged'):
                 REPORT['summarize'](root)

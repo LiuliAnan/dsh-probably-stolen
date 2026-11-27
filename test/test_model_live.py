@@ -175,6 +175,29 @@ class VisitProjection(unittest.TestCase):
         buy,=self.options('buy_one')
         self.assertEqual((buy['item_ref'],buy['price']),(stages[1]['item_ref'],27))
 
+    def test_occluded_front_allows_exact_native_single_purchase_not_bulk_or_arrangement(self):
+        # Replay the shape from 404: the tablet covers an unrelated front item,
+        # but the exposed original button and back row quote one exact item.
+        self.data['readiness']['counter_goods_complete']=False
+        self.goods[1].update(side='back',offer=25,label='一卷厕纸')
+        self.data['primary']={'available':True,'label':'购买1物品'}
+        _,options=self.stage.project()
+        buy,=(row for row in options.values() if row['public']['kind']=='buy_one')
+        self.assertEqual(buy['args'],{'item_id':'bottle-1','item_token':'token-1',
+            'customer_id':'visit-1','expected_price':25})
+        self.assertFalse(self.options('dismiss_guest'))
+        for label in ('购买2物品','购买全部','出售1物品'):
+            self.data['primary']['label']=label
+            self.assertFalse(self.options('buy_one'))
+        self.data['primary']['label']='购买1物品'
+        self.goods[2].update(side='back',offer=32)
+        self.assertFalse(self.options('buy_one'))
+        self.goods[2]['side']='front'
+        self.data['readiness']['negotiation_open']=False
+        self.assertFalse(self.options('stage_for_quote'))
+        self.assertFalse(self.options('return_item'))
+        self.assertFalse(self.options('dismiss_guest'))
+
     def test_front_valuation_is_not_a_quoted_unit_price(self):
         item={'item_id':'bottle1','label':'瓶装水（标准）','side':'front','offer':None}
         described=lambda:live.ModelShift.describe_item(self.stage,item,enrich=False)
@@ -184,6 +207,40 @@ class VisitProjection(unittest.TestCase):
         item['offer']=35
         self.assertEqual(described()['quote_state'],'native_single_quote')
         self.assertEqual(described()['offer'],35)
+
+    def test_bucket_tooltip_available_from_stock_without_staging(self):
+        self.stage.read=Mock(return_value={'valid':True,'item_id':'bucket','item_token':'tok','text':'[标签] 铁锈水'})
+        item={'label':'桶装水','item_id':'bucket','observation':{'token':'tok'}}
+        out=live.ModelShift.describe_item(self.stage,item)
+        self.assertEqual(out['visible_tooltip'],'[标签] 铁锈水')
+        self.assertFalse(out['water_appearance']['available']) # Do not invent a measurement from a tooltip.
+        self.stage.read.assert_called_once_with('items.detail',{'item_id':'bucket','item_token':'tok'})
+
+    def test_display_notice_confirmation_is_bound_to_visible_modal(self):
+        self.data.update(store_state=1,customer_id=None,goods=[],can_call=True,can_close=True)
+        self.data['readiness']['negotiation_open']=False
+        rendered=live.DISPLAY_NOTICE
+        controls=[{'id':'button:1','label':'确认','input':'click'},
+                  {'id':'control_hints:2','label':'操作提示','input':'click'}]
+        def state(resource,light=False):
+            data={'run':{'day_counter':1},'items':[],'actions':controls,
+                  'texts':[{'text':rendered,'source':'currently_rendered_text'}]}
+            return {'state_version':4,'data':data[resource],'complete':True}
+        self.stage.state=Mock(side_effect=state)
+        snapshot, options=self.stage.project()
+        self.assertEqual(snapshot['modal']['kind'],'display_takes_effect_tomorrow')
+        self.assertEqual([o['kind'] for o in snapshot['options']],['ack_display_notice'])
+        opt,=options.values()
+        self.assertEqual(opt['args'],{'action_id':'button:1','expected_state_version':4})
+        self.assertFalse(opt['verify']()) # No proof while the same text remains visible.
+        rendered='是否购买？'
+        self.assertTrue(opt['verify']())
+        self.assertEqual(opt['after']['cash'],550)
+        self.assertEqual(self.stage.project()[0]['modal']['kind'],'unclassified_native_confirmation')
+        self.assertFalse(self.options('ack_display_notice')) # Never press an arbitrary “confirm”.
+        rendered=live.DISPLAY_NOTICE
+        controls.append({'id':'button:3','label':'确认','input':'click'})
+        self.assertFalse(self.options('ack_display_notice'))
 
     def test_owned_items_block_dismissal_until_stowed(self):
         self.data['readiness']['negotiation_open']=False

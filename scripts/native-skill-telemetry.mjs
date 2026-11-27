@@ -1,0 +1,58 @@
+// The CLI tool_result field is a display preview and may truncate large MCP results.
+// Reconcile the saved run against the private DSH journal, emitting only allowlisted fields.
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
+const names={lookup:'mcp__pawnshop__lookup',observe:'mcp__pawnshop__observe',act:'mcp__pawnshop__act'}
+const allowed=new Set(Object.values(names))
+const identifier=x=>typeof x==='string' && /^[a-z0-9_-]{1,80}$/i.test(x) ? x : undefined
+const statuses=new Set(['verified','rejected_no_dispatch','unknown_after_dispatch'])
+
+export function actionProjection(value){
+  if(!statuses.has(value?.status)) return null
+  const row={status:value.status,kind:identifier(value.kind),code:identifier(value.code),dispatch:identifier(value.dispatch_id)}
+  for(const k of ['day','cash','cash_before','cash_after','price']) if(Number.isInteger(value.after?.[k])) row[k]=value.after[k]
+  return row
+}
+
+function parse(value){
+  try { return JSON.parse(value) } catch { throw new Error('native_skill_journal_invalid_json') }
+}
+
+export function collectTelemetry(journal,sessionId){
+  const events=journal.split(/\r?\n/).filter(line=>line.trim()).map(parse)
+  if(!sessionId || events[0]?.id!==sessionId || events[0].delegationDepth!==0) throw new Error('native_skill_journal_identity_mismatch')
+  const calls=new Map(), priorResults=new Set()
+  let observations=0, followUpObservations=0, lookups=0, otherTools=0
+  const actions=[]
+  for(const e of events){
+    if(e.type==='assistant/message'){
+      for(const b of e.data?.message?.content??[]){
+        if(typeof b.id!=='string' || typeof b.name!=='string') continue
+        if(calls.has(b.id)) throw new Error('native_skill_journal_duplicate_call')
+        calls.set(b.id,b.name)
+        if(!allowed.has(b.name)) otherTools++
+      }
+    }
+    if(e.type!=='tool/result') continue
+    const m=e.data?.message, tool=calls.get(m?.toolCallId)
+    if(!allowed.has(tool)) throw new Error('native_skill_journal_unattributed_result')
+    if(priorResults.has(m.toolCallId)) throw new Error('native_skill_journal_duplicate_result')
+    priorResults.add(m.toolCallId)
+    if(tool===names.lookup) lookups++
+    if(tool===names.observe) observations++
+    if(tool!==names.act) continue
+    if(m.isError){actions.push({status:'tool_error'}); continue}
+    const out=parse(m.content?.[0]?.text), row=actionProjection(out)
+    if(!row) throw new Error('native_skill_journal_unrecognized_action_result')
+    actions.push(row)
+    if(out.next_observation?.status==='observed') followUpObservations++
+  }
+  return {observations,followUpObservations,lookups,otherTools,actions}
+}
+
+export function collectSessionTelemetry(root,sessionId){
+  const files=readdirSync(root,{recursive:true,withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.jsonl'))
+  if(files.length!==1) throw new Error('native_skill_journal_missing_or_ambiguous')
+  return collectTelemetry(readFileSync(join(files[0].parentPath,files[0].name),'utf8'),sessionId)
+}

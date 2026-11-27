@@ -134,6 +134,20 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(self.act(lease,fresh['observation_id'],'return_item:1')['receipt_id'],'native-return')
         self.assertEqual(self.head.dispatch.call_count,2)
 
+    def test_staging_gate_identifies_exact_back_item_when_replacing_a_sale_candidate(self):
+        lease=self.claim(); front='i-'+'a'*12; back='i-'+'b'*12
+        snap={'day':1,'readiness':{'negotiation_open':False},'counter':[
+            {'item_ref':front,'owned':True,'side':'front','label':'报纸'},
+            {'item_ref':back,'owned':True,'side':'back','label':'瓶装水（大）'}]}
+        self.head.project.return_value=(snap,{'old':{'public':{'kind':'stow_owned','item_ref':front}},
+                                               'blocking':{'public':{'kind':'stow_owned','item_ref':back}}})
+        seen=self.run.observe(lease)
+        self.assertEqual(seen['snapshot']['staging_gate'],{'state':'back_occupied',
+            'back_items':[{'item_ref':back,'label':'瓶装水（大）'}],'visible_clear_controls':['stow_owned:2']})
+        denied=self.act(lease,seen['observation_id'],'present_for_sale:13')
+        self.assertEqual(denied['staging_gate']['visible_clear_controls'],['stow_owned:2'])
+        self.head.dispatch.assert_not_called()
+
     def test_external_stop_during_verified_action_skips_follow_up_read(self):
         lease=self.claim(); ticket=self.ticket(lease)
         self.head.project.reset_mock()
@@ -230,6 +244,17 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(self.act(lease,ticket)['code'],'option_changed_refresh')
         self.assertFalse((self.root/'pending').exists())
         self.head.dispatch.assert_not_called()
+
+    def test_preflight_change_refreshes_read_only_without_executing_original_intent(self):
+        lease=self.claim(); obs=self.ticket(lease)
+        changed=({'day':1},{'fresh':{'public':{'kind':'close_trade'}}})
+        self.head.project.side_effect=[changed,changed]
+        out=self.act(lease,obs)
+        self.assertEqual(out['status'],'rejected_no_dispatch')
+        self.assertEqual(out['code'],'option_changed_refresh')
+        self.assertEqual(out['next_observation']['snapshot']['options'][0]['option_id'],'close_trade:1')
+        self.head.dispatch.assert_not_called()
+        self.assertFalse((self.root/'pending').exists())
 
     def test_stop_during_preflight_never_enters_native_callback(self):
         lease=self.claim(); ticket=self.ticket(lease)

@@ -143,7 +143,7 @@ class SkillRun:
             return options
         r=snapshot['readiness']
         if (remember and visitor.get('arrived') is True and visitor.get('greeting_started') is True
-            and r.get('wait_reason')=='ready' and r.get('counter_goods_complete') is True
+            and r.get('wait_reason')=='ready' and not r.get('dialogue_flow_pending')
             and r.get('negotiation_open') is True and snapshot.get('negotiation') is not None):
             self.seen_trade_panels.add(visit)
         seen=visit in self.seen_trade_panels
@@ -164,6 +164,19 @@ class SkillRun:
             aliases[alias]=key
             options.append(row|{'option_id':alias})
         snapshot['options']=options
+        back=[item for item in snapshot.get('counter',[]) if item.get('side')=='back']
+        if snapshot.get('readiness',{}).get('negotiation_open'):
+            state='negotiation_open'
+            controls=[o['option_id'] for o in options if o['kind']=='close_trade']
+        elif back:
+            state='back_occupied'
+            refs={i.get('item_ref') for i in back if i.get('item_ref')}
+            controls=[o['option_id'] for o in options if o['kind'] in ('stow_owned','return_item') and o.get('item_ref') in refs]
+        else:
+            state='no_panel_or_staged_item'
+            controls=[]
+        snapshot['staging_gate']={'state':state,'back_items':[{'item_ref':i.get('item_ref'),'label':i.get('label')} for i in back],
+                                  'visible_clear_controls':controls}
         return aliases
 
     def observe(self,lease=None,activation_code=None):
@@ -316,7 +329,8 @@ class SkillRun:
             if not isinstance(option_id,str) or option_id not in self.ticket[2]:
                 # Do not invent buttons; expose the current ticket's real alternatives without another read.
                 return self.deny('option_not_observed_copy_latest',observation_id,option_id)|{
-                    'next':'choose_from_current_observation','available_option_ids':list(self.ticket[2])}
+                    'next':'choose_from_current_observation','available_option_ids':list(self.ticket[2]),
+                    'staging_gate':self.ticket[3]['staging_gate']}
             _,_,aliases,observed=self.ticket
             native_id=aliases[option_id]
             self.last_consumed=observation_id
@@ -382,7 +396,8 @@ class SkillRun:
             if result.get('status')=='verified':
                 selected=decision_record['observed']['selected']
                 self.remember_verified_trade(selected.get('item_ref'),result.get('kind'),result)
-                # A read only; the durable receipt has already been recorded. A failed read
+            if result.get('status')=='verified' or result.get('code') in ('option_changed_refresh','stale_native_button_refresh'):
+                # A read only; the durable outcome has already been recorded. A failed read
                 # does not invalidate the verified action or cause a retry of that action.
                 following=self.observe(lease=lease)
                 if following.get('status')=='observed':
