@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 from collections import Counter
+from datetime import datetime, timezone
 import hashlib
 import hmac
 import re
@@ -10,11 +11,12 @@ import sys
 from pathlib import Path
 from threading import RLock
 from time import monotonic
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
+from pydantic import BaseModel, ConfigDict, Field
 from pawnshop_mcp.bridge import Game
 from pawnshop_mcp.settings import Settings
 from pawnshop_mcp.shift import Audit, Review
@@ -37,11 +39,41 @@ def digest(code):
     return hashlib.sha256(code.encode('ascii')).hexdigest()
 
 
+class DeferredItem(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    item_ref: str = Field(pattern=r'^i-[a-f0-9]{12}$')
+    reason: str = Field(min_length=1,max_length=120,description='简述这个没有购买或准备退回的商品的具体顾虑。')
+
+
+class DecisionSummary(BaseModel):
+    """Public decision note, not a request for hidden model reasoning."""
+    model_config = ConfigDict(extra='forbid')
+    alternative: str = Field(min_length=1,max_length=120,description='未选的有意义选项及简因；无则写无。')
+    uncertainty: str = Field(min_length=1,max_length=120,description='尚未核实的关键信息；无则写无。')
+    sources: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list,max_length=4,description='只列本次 MCP 已返回、实际引用的攻略 ID。')
+    deferred_items: list[DeferredItem] = Field(default_factory=list,max_length=10,
+        description='退货或送客时，可逐件记下仍在当前柜台但没买的候选；同名用 item_ref。')
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat(timespec='milliseconds')
+
+
+def item_evidence(item):
+    look=item.get('water_appearance',{})
+    memory=item.get('water_memory',{})
+    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state') if k in item}|{
+        'native_offer':item.get('offer') if item.get('quote_state')=='native_single_quote' else None, 'declared_grade':look.get('declared_label'),
+        'appearance':look.get('assessment') if look.get('available') else None,
+        'same_batch_sample_available':memory.get('available') is True,
+    }
+
+
 class SkillRun:
     """Plain MCP has no trusted DSH session/model metadata. Use a local, one-use grant instead.
 
-    Lease and observation tickets never enter the game's audit files. A process
-    crash or reconnect cannot resume a claimed grant; pending state survives.
+    Only public observation IDs and the non-secret claim ID enter audit files.
+    A process crash or reconnect cannot resume a claimed grant; pending state survives.
     """
     def __init__(self,settings,root=None,game=None,clock=monotonic):
         self.settings=settings
@@ -53,6 +85,12 @@ class SkillRun:
         self.lease_id=None
         self.ticket=None
         self.seen_trade_panels=set()
+        self.returned_sources=set()
+        self.next_observation=0
+        self.offer_visit=None
+        self.visit_offers={}
+        self.activation_code=None
+        self.last_consumed=None
 
     def check_scope(self):
         p=permit(self.root)
@@ -85,6 +123,7 @@ class SkillRun:
         except FileExistsError:
             return reject('skill_grant_already_used')
         self.lease_id=lease_id
+        self.activation_code=code
         self.lease=secrets.token_urlsafe(24)
         # Separate claim and observe. If reading the game fails next, the
         # caller already holds the lease and may safely retry a read only.
@@ -146,16 +185,82 @@ class SkillRun:
                 snapshot,options=head.project()
                 if snapshot['day']!=1:
                     return reject('test_day_already_finished')
-                token=uuid4().hex
+                self.next_observation+=1
+                token=f'obs-{self.next_observation}'
                 options=self.visit_options(snapshot,options,remember=True)
-                self.ticket=(token,self.clock()+90,self.ticket_options(snapshot,options))
-                audit.log('skill-observation',{'transport':TRANSPORT,'lease_id':self.lease_id,'observation_id':token,'snapshot':snapshot})
+                aliases=self.ticket_options(snapshot,options)
+                self.record_offers(snapshot)
+                self.ticket=(token,self.clock()+90,aliases,snapshot)
+                audit.log('skill-observation',{'transport':TRANSPORT,'lease_id':self.lease_id,'observation_id':token,
+                    'at':utc_now(),'snapshot':snapshot})
                 return {'status':'observed','observation_id':token,'snapshot':snapshot}
             except ERRORS:
                 self.ticket=None
                 return reject('native_observation_unavailable')
 
-    def act(self,lease,observation_id,option_id,reason):
+    def remember_sources(self,sources):
+        with self.mutex:
+            self.returned_sources.update(r['id'] for r in sources if isinstance(r.get('id'),str))
+
+    def record_offers(self,snapshot):
+        visit=snapshot.get('customer',{}).get('visit_ref')
+        if self.offer_visit!=visit:
+            self.visit_offers={}
+            self.offer_visit=visit
+        if visit:
+            for item in snapshot.get('counter',[]):
+                if item.get('item_ref') and item.get('quote_state')=='native_single_quote' and type(item.get('offer')) is int:
+                    self.visit_offers[item['item_ref']]=item['offer']
+
+    def redact(self,text):
+        return ' '.join(text.split()).replace(self.lease,'[授权已隐去]').replace(self.activation_code,'[授权已隐去]')
+
+    def summary(self,reason,decision,snapshot,option_id):
+        counter={v['item_ref']:v for v in snapshot.get('counter',[]) if v.get('item_ref')}
+        options=snapshot['options']
+        selected=next((o for o in options if o['option_id']==option_id),None)
+        if selected is None:
+            raise Review('observation_option_missing')
+        ref=selected.get('item_ref')
+        item=counter.get(ref) or next((i for i in snapshot.get('inventory',[]) if ref and i.get('item_ref')==ref),None)
+        customer=snapshot.get('customer',{})
+        # Actual source evidence is what lookup returned, not whatever ID the model types.
+        allowed=list(dict.fromkeys(x for x in decision.sources if x in self.returned_sources))
+        deferred=[]
+        unmatched=0
+        for note in decision.deferred_items:
+            visible=counter.get(note.item_ref)
+            if not visible or visible.get('owned') is not False:
+                unmatched+=1
+                continue
+            deferred.append({'model_reason':self.redact(note.reason),'visible':item_evidence(visible),
+                             'prior_same_visit_offer':self.visit_offers.get(note.item_ref)})
+        return {'kind':'public_decision_summary','at':utc_now(),
+                'model_summary':{'reason':self.redact(reason),'alternative':self.redact(decision.alternative),
+                                 'uncertainty':self.redact(decision.uncertainty),'source_ids':allowed,
+                                 'unmatched_source_count':len(decision.sources)-len(allowed),
+                                 'unmatched_item_count':unmatched,'deferred_items':deferred},
+                'observed':{'cash':snapshot.get('cash'),'day':snapshot.get('day'),'store_state':snapshot.get('store_state'),
+                            'customer':{k:customer.get(k) for k in ('customer_name','visit_ref','intent','arrived','greeting_started')},
+                            'wait_reason':snapshot.get('readiness',{}).get('wait_reason'),
+                            'selected':{k:selected[k] for k in ('kind','item_ref','price') if k in selected},
+                            'item':item_evidence(item) if item else None,
+                            'available_actions':dict(Counter(o['kind'] for o in options))}}
+
+    def deny(self,code,observation_id=None,option_id=None,*,ticket_state=None):
+        result=reject(code)
+        if ticket_state:
+            result.update({'ticket_state':ticket_state,'next':'observe_with_lease'})
+        try:
+            self.audit('reject').log('skill-rejection',result|{'at':utc_now(),
+                'observation_id':observation_id if isinstance(observation_id,str) and re.fullmatch(r'obs-[0-9]{1,10}',observation_id) else None,
+                'option_id':option_id if isinstance(option_id,str) and re.fullmatch(r'[a-z_]{1,40}:[0-9]{1,3}',option_id) else None,
+                'current_observation_id':self.ticket[0] if self.ticket else None})
+        except ERRORS:
+            pass # Still reject; never access the game if the attempt could not be recorded.
+        return result
+
+    def act(self,lease,observation_id,option_id,reason,decision=None):
         with self.mutex:
             if self.root is None:
                 return reject('no_live_root_configured')
@@ -164,21 +269,26 @@ class SkillRun:
             if not self.match_lease(lease):
                 return reject('skill_lease_required')
             if not isinstance(reason,str) or not reason.strip() or len(reason)>240:
-                return reject('invalid_public_reason')
+                return self.deny('invalid_public_reason',observation_id,option_id)
+            if decision is None or not decision.alternative.strip() or not decision.uncertainty.strip():
+                return self.deny('public_decision_summary_required',observation_id,option_id)
             if self.ticket is None or self.ticket[0]!=observation_id or self.ticket[1]<=self.clock():
-                return reject('refresh_observation_required')
+                state=('consumed' if observation_id is not None and observation_id==self.last_consumed else
+                       'no_active_ticket' if self.ticket is None else
+                       'not_latest' if observation_id!=self.ticket[0] else 'expired')
+                return self.deny('refresh_observation_required',observation_id,option_id,ticket_state=state)
             if not isinstance(option_id,str) or option_id not in self.ticket[2]:
-                return reject('option_not_observed_copy_latest')
-            native_id=self.ticket[2][option_id]
+                return self.deny('option_not_observed_copy_latest',observation_id,option_id)
+            _,_,aliases,observed=self.ticket
+            native_id=aliases[option_id]
+            self.last_consumed=observation_id
             self.ticket=None
             try:
-                scope,grant=self.check_scope()
-                public_reason=reason.strip().replace(self.lease,'[授权已隐去]')
-                public_reason=re.sub(r'[A-Za-z0-9_-]{32}',lambda m: '[授权已隐去]'
-                    if hmac.compare_digest(digest(m[0]),grant['activation_hash']) else m[0],public_reason)
+                scope,_=self.check_scope()
+                decision_record=self.summary(reason,decision,observed,option_id)
                 audit=self.audit('act')
             except ERRORS:
-                return reject('preflight_unavailable')
+                return self.deny('preflight_unavailable',observation_id,option_id)
             lock=self.root/'pending'
             try:
                 lock.mkdir()
@@ -191,7 +301,7 @@ class SkillRun:
                      'native_option_id':native_id,'lease_id':self.lease_id,'transport':TRANSPORT,'scope':scope}
             try:
                 write(lock/'intent.json',binding)
-                audit.log('skill-intent',binding|{'reason':public_reason})
+                audit.log('skill-intent',binding|{'decision':decision_record})
                 head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
                 snapshot,options=head.project(preflight=True)
                 chosen=self.visit_options(snapshot,options).get(native_id)
@@ -212,9 +322,14 @@ class SkillRun:
                             raise Review('unverified_native_outcome')
                 except ERRORS:
                     # No unlock or retry: we cannot establish whether the game applied this request.
-                    return {'status':'unknown_after_dispatch','dispatch_id':dispatch_id,'code':'verify_receipt_do_not_retry'}
+                    outcome={'status':'unknown_after_dispatch','dispatch_id':dispatch_id,'code':'verify_receipt_do_not_retry'}
+                    try:
+                        audit.log('skill-outcome',outcome|{'at':utc_now()})
+                    except ERRORS:
+                        pass # pending remains the durable stop even if the disk cannot write the outcome
+                    return outcome
             try:
-                audit.log('skill-outcome',result)
+                audit.log('skill-outcome',result|{'at':utc_now()})
                 if result.get('status')=='verified' and result.get('kind')=='finish_night':
                     write(self.root/'skill-finished.json',result)
                 persisted=lock/'intent.json'
@@ -223,7 +338,8 @@ class SkillRun:
                 lock.rmdir()
             except ERRORS:
                 return {'status':'unknown_after_dispatch','dispatch_id':dispatch_id,'code':'verify_receipt_do_not_retry'}
-            return result|{'dispatch_id':dispatch_id}
+            next_step='stop' if result.get('kind')=='finish_night' or result.get('code')=='run_frozen' else 'observe_with_lease'
+            return result|{'dispatch_id':dispatch_id,'next':next_step}
 
     def frozen_after_reservation(self):
         return any((self.root/name).exists() for name in ('STOP.json','skill-finished.json'))
@@ -249,6 +365,7 @@ def make_server(settings,root=None):
         found=data.get('sources',[])[:4]
         fields=('id','title','kind','excerpt','body','conditions','steps','verification','references','path','line_start','line_end')
         sources=[{k:r[k] for k in fields if k in r} for r in found]
+        run.remember_sources(sources)
         return {'status':'reference' if sources else 'reference_no_match','sources':sources}
 
     @server.tool(annotations=CLAIM)
@@ -257,9 +374,9 @@ def make_server(settings,root=None):
         return run.observe(lease,activation_code)
 
     @server.tool(annotations=STEP)
-    def act(lease:str,observation_id:str,option_id:str,reason:str)->dict:
-        """在已授权独立首日档执行一个刚观察到的原版选项。未知回执冻结，不重试。"""
-        return run.act(lease,observation_id,option_id,reason)
+    def act(lease:str,observation_id:str,option_id:str,reason:str,decision:DecisionSummary|None=None)->dict:
+        """执行一项刚观察到的原版操作；填写一句公开理由及 decision（备选和未核实信息），无需提供内部思维。未知回执冻结。"""
+        return run.act(lease,observation_id,option_id,reason,decision)
 
     return server
 

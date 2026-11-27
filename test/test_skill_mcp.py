@@ -50,7 +50,7 @@ class SkillProtocol(unittest.TestCase):
         return self.run.observe(lease)['observation_id']
 
     def act(self,lease,ticket,option=OPTION):
-        return self.run.act(lease,ticket,option,'核对可见状态')
+        return self.run.act(lease,ticket,option,'核对可见状态',skill.DecisionSummary(alternative='无',uncertainty='无'))
 
     def test_no_grant_no_native_access_and_reference_only_is_safe(self):
         offline=skill.SkillRun(self.settings,game=self.game)
@@ -72,19 +72,72 @@ class SkillProtocol(unittest.TestCase):
 
     def test_tickets_are_single_use_and_audit_does_not_forge_model_identity(self):
         lease=self.claim(); stale=self.ticket(lease); ticket=self.ticket(lease)
-        self.assertEqual(self.act(lease,stale)['code'],'refresh_observation_required')
+        self.assertEqual(self.act(lease,stale)['ticket_state'],'not_latest')
         self.assertEqual(self.act(lease,ticket,'a-unseen')['code'],'option_not_observed_copy_latest')
-        action=self.run.act(lease,ticket,OPTION,f'核对可见状态：{CODE} / {lease}')
+        action=self.run.act(lease,ticket,OPTION,f'核对可见状态：{CODE} / {lease}',
+            skill.DecisionSummary(alternative=f'无{lease}',uncertainty=f'prefix{CODE}未知'))
         self.assertEqual(action['receipt_id'],'native-fake')
+        self.assertEqual(action['next'],'observe_with_lease')
         self.head.dispatch.assert_called_once()
-        self.assertEqual(self.act(lease,ticket)['code'],'refresh_observation_required')
+        reused=self.act(lease,ticket)
+        self.assertEqual(reused['code'],'refresh_observation_required')
+        self.assertEqual(reused['ticket_state'],'consumed')
+        self.assertEqual(reused['next'],'observe_with_lease')
         evidence=''.join(f.read_text(encoding='utf-8') for f in self.root.glob('skill-audit/**/*.json'))
         self.assertNotIn(lease,evidence);self.assertNotIn(CODE,evidence)
         self.assertNotIn('session_id":"session-',evidence);self.assertIn(skill.TRANSPORT,evidence)
 
+    def test_missing_decision_is_logged_and_does_not_dispatch(self):
+        lease=self.claim(); ticket=self.ticket(lease)
+        self.assertEqual(ticket,'obs-1')
+        self.assertEqual(self.run.act(lease,ticket,OPTION,'没有摘要')['code'],'public_decision_summary_required')
+        self.head.dispatch.assert_not_called()
+        guard,=self.root.glob('skill-audit/**/*-skill-rejection.json')
+        rejected=json.loads(guard.read_text(encoding='utf-8'))
+        self.assertEqual(rejected['current_observation_id'],ticket)
+        self.assertEqual(rejected['option_id'],OPTION)
+        self.assertNotIn('没有摘要',str(rejected))
+        self.assertEqual(self.act(lease,ticket)['status'],'verified')
+
+    def test_decision_evidence_distinguishes_front_value_prior_quote_and_sources(self):
+        lease=self.claim()
+        ref='i-'+'a'*12
+        front={'item_ref':ref,'owned':False,'side':'front','label':'瓶装水','offer':None,
+               'quote_state':'front_no_single_quote','visible_tooltip':'预估价值：50',
+               'water_appearance':{'available':True,'assessment':'no_obvious_discoloration','declared_label':'优质水'}}
+        actual=front|{'side':'back','offer':41,'quote_state':'native_single_quote'}
+        def snapshot(visit,item):
+            return {'day':1,'cash':100,'customer':{'visit_ref':visit},'counter':[item]}
+        choice={NATIVE:{'public':{'kind':'return_item','item_ref':ref}}}
+        self.head.project.return_value=(snapshot('v-one',actual),choice)
+        self.ticket(lease)
+        self.head.project.return_value=(snapshot('v-one',front),choice)
+        ticket=self.ticket(lease)
+        self.run.remember_sources([{'id':'water:quality'}])
+        note=skill.DecisionSummary(alternative='暂不买',uncertainty='品质未测试',sources=['water:quality','invented'],
+            deferred_items=[skill.DeferredItem(item_ref=ref,reason=f'品质未测试 {CODE}'),
+                            skill.DeferredItem(item_ref='i-'+'b'*12,reason='不在当前柜台')])
+        def submit(ticket):
+            action=self.run.act(lease,ticket,'return_item:1','先核对可见货品',note)
+            f,=(self.root/'skill-audit'/action['dispatch_id']).glob('*-skill-intent.json')
+            return json.loads(f.read_text(encoding='utf-8'))['decision']
+        recorded=submit(ticket)
+        model=recorded['model_summary']; deferred,=model['deferred_items']
+        self.assertEqual(deferred['prior_same_visit_offer'],41)
+        self.assertIsNone(deferred['visible']['native_offer'])
+        self.assertEqual(deferred['visible']['declared_grade'],'优质水')
+        self.assertFalse(deferred['visible']['same_batch_sample_available'])
+        self.assertNotIn(CODE,deferred['model_reason'])
+        self.assertEqual(model['source_ids'],['water:quality'])
+        self.assertEqual(model['unmatched_source_count'],1)
+        self.assertEqual(model['unmatched_item_count'],1)
+        self.head.project.return_value=(snapshot('v-two',front),choice)
+        model=submit(self.ticket(lease))['model_summary']
+        self.assertIsNone(model['deferred_items'][0]['prior_same_visit_offer'])
+
     def test_ticket_ttl_and_preflight_rechecks_option(self):
         lease=self.claim();ticket=self.ticket(lease);self.clock=90
-        self.assertEqual(self.act(lease,ticket)['code'],'refresh_observation_required')
+        self.assertEqual(self.act(lease,ticket)['ticket_state'],'expired')
         ticket=self.ticket(lease)
         self.head.project.return_value=({'day':1},{})
         self.assertEqual(self.act(lease,ticket)['code'],'option_changed_refresh')
@@ -105,6 +158,8 @@ class SkillProtocol(unittest.TestCase):
         self.head.dispatch.side_effect=skill.Review('unknown bridge outcome')
         self.assertEqual(self.act(lease,ticket)['status'],'unknown_after_dispatch')
         self.assertTrue((self.root/'pending'/'intent.json').exists())
+        result,=self.root.glob('skill-audit/**/*-skill-outcome.json')
+        self.assertEqual(json.loads(result.read_text(encoding='utf-8'))['status'],'unknown_after_dispatch')
         self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
         self.assertEqual(self.act(lease,ticket)['code'],'run_frozen')
         self.head.dispatch.assert_called_once()

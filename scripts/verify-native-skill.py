@@ -7,6 +7,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import re
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -25,6 +26,56 @@ def single(folder, suffix):
 def skill_injected(events):
     return any(e['type']=='user/message' and e['data'].get('source')==
                {'kind':'skill-invocation','name':'pawnshop','form':'instructions'} for e in events)
+
+
+def public_text(text, credentials):
+    text=' '.join(text.split())
+    for token in credentials:
+        text=text.replace(token,'[授权已隐去]')
+    return text
+
+
+def visible_item(item):
+    look=item.get('water_appearance',{})
+    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state') if k in item}|{
+        'native_offer':item.get('offer') if item.get('quote_state')=='native_single_quote' else None,'declared_grade':look.get('declared_label'),
+        'appearance':look.get('assessment') if look.get('available') else None,
+        'same_batch_sample_available':item.get('water_memory',{}).get('available') is True,
+    }
+
+
+def check_decision(record, args, snap, option, returned_sources, previous_offers, credentials):
+    """Check both halves independently: submitted public text and original visible evidence."""
+    assert record['kind']=='public_decision_summary'
+    assert isinstance(record['at'],str)
+    note,model=record['model_summary'],args['decision']
+    for field in ('reason','alternative','uncertainty'):
+        assert note[field]==public_text(args[field] if field=='reason' else model[field],credentials)
+    sources=model.get('sources') or []
+    assert note['source_ids']==list(dict.fromkeys(x for x in sources if x in returned_sources))
+    assert note['unmatched_source_count']==len(sources)-len(note['source_ids'])
+    counter={i['item_ref']:i for i in snap.get('counter',[]) if i.get('item_ref')}
+    deferred=[]
+    for entry in model.get('deferred_items') or []:
+        ref=entry['item_ref']; item=counter.get(ref)
+        if item and item.get('owned') is False:
+            deferred.append({'model_reason':public_text(entry['reason'],credentials),'visible':visible_item(item),
+                             'prior_same_visit_offer':previous_offers.get(ref)})
+    assert note['deferred_items']==deferred
+    assert note['unmatched_item_count']==len(model.get('deferred_items') or [])-len(deferred)
+    customer=snap['customer']; ref=option.get('item_ref')
+    selected=counter.get(ref) or next((i for i in snap.get('inventory',[]) if ref and i.get('item_ref')==ref),None)
+    evidence={'cash':snap['cash'],'day':snap['day'],'store_state':snap.get('store_state'),
+              'customer':{k:customer.get(k) for k in ('customer_name','visit_ref','intent','arrived','greeting_started')},
+              'wait_reason':snap.get('readiness',{}).get('wait_reason'),
+              'selected':{k:option[k] for k in ('kind','item_ref','price') if k in option},
+              'item':visible_item(selected) if selected else None,
+              'available_actions':dict(Counter(o['kind'] for o in snap['options']))}
+    assert evidence==record['observed'], 'decision evidence differs from the observed game state'
+    # Never include tool arguments, authorizations, unknown audit fields or private thinking in the report.
+    return {'at':record['at'],'model_summary':{k:note[k] for k in (
+        'reason','alternative','uncertainty','source_ids','unmatched_source_count','unmatched_item_count','deferred_items')},
+        'observed':evidence}
 
 
 def summarize(work):
@@ -46,24 +97,62 @@ def summarize(work):
         assert all(msg['source'].get(k)==v for k,v in model.items()), 'unexpected host model route'
         for block in msg['content']:
             if block.get('name') in {PREFIX+n for n in ('lookup','observe','act')}:
-                blocks[block['id']]=block['name']
+                blocks[block['id']]=(block['name'],block['arguments'])
+    claim_path=control/'skill-claim.json'
+    claim=read(claim_path) if claim_path.is_file() else None
+    observation_audit={}
+    for file in (control/'skill-audit').glob('observe-*/*-skill-observation.json'):
+        row=read(file)
+        assert claim and row['lease_id']==claim['lease_id']
+        assert row['observation_id'] not in observation_audit
+        observation_audit[row['observation_id']]=row['snapshot']
     observations={}
+    current=None
+    actual_sources=set()
+    activation=None
+    visit=None
+    last_offers={}
+    reconciled_intents=set()
+    consumed_by={}
+    not_executed=[]
+    unknown=[]
+    tool_errors=Counter()
+    timeline=[]
     supplier_lots={}
     checked=[]
     receipts=set()
     for event in events:
         if event['type']!='tool/result':
             continue
-        data=event['data']; msg=data['message']; cid=msg['toolCallId']; tool=blocks.get(cid)
-        if msg.get('isError') or tool not in (PREFIX+'observe',PREFIX+'act'):
+        data=event['data']; msg=data['message']; cid=msg['toolCallId']
+        tool, raw_args=blocks.get(cid,(None,None))
+        if tool is None:
+            continue
+        if msg.get('isError'):
+            tool_errors[tool.rsplit('__',1)[-1]]+=1
             continue
         try:
             out=json.loads(msg['content'][0]['text'])
         except (IndexError,KeyError,ValueError):
             continue
+        if tool==PREFIX+'lookup' and out.get('status')=='reference':
+            actual_sources.update(x['id'] for x in out.get('sources',[]) if isinstance(x.get('id'),str))
+            continue
+        if tool==PREFIX+'observe' and out.get('status')=='authorized':
+            activation=json.loads(raw_args).get('activation_code')
+            continue
         if tool==PREFIX+'observe' and out.get('status')=='observed':
             snap=out['snapshot']
-            observations[out['observation_id']]=(snap,data['step'])
+            current=out['observation_id']
+            assert snap==observation_audit[current], 'journal and local observation diverged'
+            observations[current]=(snap,data['step'])
+            active=snap['customer'].get('visit_ref')
+            if active!=visit:
+                visit=active
+                last_offers={}
+            for item in snap.get('counter',[]):
+                if active and item.get('item_ref') and item.get('quote_state')=='native_single_quote' and type(item.get('offer')) is int:
+                    last_offers[item['item_ref']]=item['offer']
             if snap['customer'].get('intent') in ('SELL','SELLNBUY'):
                 for item in snap.get('counter',[]):
                     look=item.get('water_appearance',{})
@@ -72,23 +161,73 @@ def summarize(work):
                     lot=supplier_lots.setdefault(item['item_ref'],{'item_ref':item['item_ref'],'item':item['label'],
                         'customer':snap['customer']['customer_name'],'declared_label':look.get('declared_label'),
                         'appearance':look.get('assessment'),'native_quotes':[]})
+                    if item.get('visible_tooltip'):
+                        lot['visible_tooltip']=item['visible_tooltip']
                     quote=item.get('offer')
-                    if type(quote) is int and quote not in lot['native_quotes']:
+                    if type(quote) is int and item.get('quote_state','native_single_quote')=='native_single_quote' and quote not in lot['native_quotes']:
                         lot['native_quotes'].append(quote)
-        if tool!=PREFIX+'act' or out.get('status')!='verified':
+        if tool!=PREFIX+'act':
             continue
-        audit = control/'skill-audit'/out['dispatch_id']
-        binding = single(audit,'skill-intent')
+        args=json.loads(raw_args)
+        status=out.get('status')
+        dispatch=out.get('dispatch_id')
+        entry={'status':status,'model_step':data['step']}
+        if dispatch:
+            assert re.fullmatch(r'act-[0-9a-f]{32}',dispatch) and dispatch not in reconciled_intents
+            audit=control/'skill-audit'/dispatch
+            binding=single(audit,'skill-intent')
+            reconciled_intents.add(dispatch)
+            assert claim and binding['lease_id']==claim['lease_id']
+            assert binding['dispatch_id']==dispatch and binding['scope']==claim['scope']==scope
+            assert current==binding['observation_id']==args['observation_id']
+            assert binding['option_id']==args['option_id']
+            snap,step=observations[current]
+            opt,=(o for o in snap['options'] if o['option_id']==binding['option_id'])
+            assert step<data['step']
+            entry.update({'dispatch_id':dispatch,'observation_id':current,'option_id':opt['option_id'],
+                          'action':opt['kind']})
+            if 'decision' in binding:
+                entry['decision']=check_decision(binding['decision'],args,snap,opt,actual_sources,last_offers,
+                                                 [x for x in (args.get('lease'),activation) if x])
+            consumed_by[current]=data['step']
+            current=None # An intent consumes the observation ticket even if native preflight rejects it.
+        if status=='rejected_no_dispatch':
+            entry['code']=out.get('code')
+            attempted=args.get('observation_id')
+            if not dispatch and isinstance(attempted,str) and attempted in observations:
+                entry['observation_id']=attempted
+                if entry['code']=='refresh_observation_required' and attempted in consumed_by:
+                    entry['ticket_consumed_at_step']=consumed_by[attempted]
+            attempt_option=args.get('option_id')
+            if isinstance(attempt_option,str) and re.fullmatch(r'[a-z_]{1,40}:[0-9]{1,3}',attempt_option):
+                entry.setdefault('option_id',attempt_option)
+            if entry['code']=='option_not_observed_copy_latest' and attempted==current and current in observations:
+                assert not any(o['option_id']==attempt_option for o in observations[current][0]['options'])
+            if out.get('ticket_state') in ('consumed','not_latest','expired','no_active_ticket'):
+                entry['ticket_state']=out['ticket_state']
+            not_executed.append(entry); timeline.append(entry)
+            continue
+        if status=='unknown_after_dispatch':
+            entry['code']=out.get('code')
+            unknown.append(entry); timeline.append(entry)
+            continue
+        assert status=='verified' and dispatch, 'unrecognized action result'
         native,receipt,effect = (single(audit,name) for name in ('dispatch-intent','dispatch-receipt','dispatch-effect'))
-        snap, step = observations[binding['observation_id']]
-        opt, = (o for o in snap['options'] if o['option_id']==binding['option_id'])
-        assert step<data['step'] and binding['scope']==native['identity']==scope
-        assert opt['kind']==out['kind']==single(audit,'skill-outcome')['kind']
+        assert binding['scope']==native['identity']==scope
+        final=single(audit,'skill-outcome')
+        assert final['status']=='verified' and opt['kind']==out['kind']==final['kind']
+        assert final['receipt_id']==out['receipt_id'] and final['after']==out['after']
         assert native['args']==receipt['request']['args'] and receipt['session_id']==scope['session_id']
         assert native['operation']==receipt['operation']==effect['operation']==out['native_operation']
         assert native['request_id']==receipt['request_id']==effect['request_id']==out['receipt_id']
         assert effect['observed'] is True and out['receipt_id'] not in receipts
         receipts.add(out['receipt_id'])
+        if out['kind'] in ('buy_one','sell_one'):
+            # The server-side request used this exact single-item price and its receipt matches cash.
+            price=opt['price']; after=out['after']
+            assert native['args']['expected_price']==after['price']==price
+            assert snap['cash']==after['cash_before']
+            assert after['cash_after']==after['cash_before']+price*(1 if out['kind']=='sell_one' else -1)
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
         if out['kind']=='dismiss_guest':
@@ -105,19 +244,97 @@ def summarize(work):
         if selected.get('water_appearance',{}).get('declared_label'):
             row['water_label']=selected['water_appearance']['declared_label']
         row.update({k:v for k,v in out['after'].items() if k in ('cash','cash_before','cash_after','day','service','selected','night_total','night_report','unexplained_cash_delta')})
-        checked.append(row)
+        entry.update(row)
+        entry.update({'native_operation':out['native_operation'],'native_receipt_id':out['receipt_id'],
+                      'native_effect_verified':True})
+        checked.append(entry); timeline.append(entry)
     assert len(checked)==sum(a['status']=='verified' for a in run['actions'])
     assert skill_injected(events)
+    all_intents={p.parent.name for p in (control/'skill-audit').glob('act-*/*-skill-intent.json')}
+    orphaned=sorted(all_intents-reconciled_intents)
+    for name in orphaned:
+        # Journal loss is not proof of a failed native action. Leave it for manual reconciliation.
+        unknown.append({'status':'unlinked_intent','dispatch_id':name})
+    guard_records=[]
+    for f in (control/'skill-audit').glob('reject-*/*-skill-rejection.json'):
+        record=read(f)
+        guard_records.append({k:record.get(k) for k in ('at','code','observation_id','current_observation_id','option_id','ticket_state')})
+    guard_records.sort(key=lambda row:row['at'])
+    coverage={'verified_with_summary':sum('decision' in r for r in checked),'verified_total':len(checked),
+              'issued_intents_with_linked_summary':sum('decision' in r for r in timeline),
+              'issued_intents_total':len(all_intents)}
     after_night=next((row for row in checked if row['action']=='finish_night'),None)
     assert bool(after_night)==run['finished']
     bought={row.get('item_ref') for row in checked if row['action']=='buy_one'}
     for ref,lot in supplier_lots.items():
         lot['bought']=ref in bought
+    for row in timeline:
+        for item in row.get('decision',{}).get('model_summary',{}).get('deferred_items',[]):
+            lot=supplier_lots.get(item['visible']['item_ref'])
+            if lot is not None:
+                lot.setdefault('deferred',[]).append({'action':row.get('action'),'status':row['status'],**item})
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
             'finished':run['finished'],'lookups':run['lookups'],'observations':run['observations'],
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in run['actions'] if r['status']!='verified')),
-            'night':after_night,'supplier_lots':list(supplier_lots.values()),'actions':checked}
+            'night':after_night,'supplier_lots':list(supplier_lots.values()),'actions':checked,
+            'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
+            'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors)}
+
+
+def markdown(report):
+    def text(value):
+        # Model/game text is data, not Markdown, HTML, links or instructions.
+        return re.sub(r'([\\`*_{}\[\]<>|#!])',r'\\\1',' '.join(str(value).split())) if value is not None else '无'
+
+    coverage=report['decision_coverage']
+    lines=[f"# 水商测试档 {report['slot']} · 决策复盘",'',
+           '模型：'+text(report['model']['provider']+' / '+report['model']['model']),
+           f"已核实动作的摘要：{coverage['verified_with_summary']}/{coverage['verified_total']}；"
+           f"未执行：{len(report['no_dispatch'])}；未知或未对上：{len(report['unknown_or_unlinked'])}。",'',
+           '这里只记录模型主动填写的公开决策摘要；原版现场和回执单列，不代表赞同模型判断。',
+           '标签／颜色不是试纸测量，估值不是报价；历史单价不是当前单价。','',
+           '## 卖水货品', '']
+    for lot in report['supplier_lots']:
+        lines.append(f"- {text(lot['item_ref'])} · {text(lot['item'])} · {text(lot['declared_label'])} · "
+                     f"外观：{text(lot['appearance'])}；原版单价：{text(lot['native_quotes'] or None)}；"
+                     f"{'已买' if lot['bought'] else '未买'}。")
+        if lot.get('visible_tooltip'):
+            lines.append(f"  - 原版提示（不是报价）：{text(lot['visible_tooltip'])}")
+        for note in lot.get('deferred',[]):
+            lines.append(f"  - 模型记载（{text(note['action'])}）：{text(note['model_reason'])}；"
+                         f"同访次先前实价：{text(note['prior_same_visit_offer'])}。")
+        if not lot.get('deferred') and not lot['bought']:
+            lines.append('  - 缺少该件的放弃摘要；不要从估值或其他商品推断拒绝原因。')
+    lines.extend(['','## 按操作查证',''])
+    for row in report['timeline']:
+        lines.extend([f"### 模型步 {row['model_step']} · {text(row.get('action') or row.get('code'))}",
+                      f"- 结果：{text(row['status'])}；观察：{text(row.get('observation_id'))}；选项：{text(row.get('option_id'))}；"
+                      f"原版回执：{text(row.get('native_receipt_id'))}。"])
+        if 'ticket_consumed_at_step' in row:
+            lines.append(f"- 未执行原因：这张观察票据已由模型步 {row['ticket_consumed_at_step']} 的操作使用；需要重新观察。")
+        decision=row.get('decision')
+        if decision:
+            note,seen=decision['model_summary'],decision['observed']
+            lines.extend([f"- 模型理由：{text(note['reason'])}",f"- 备选：{text(note['alternative'])}",
+                          f"- 未核实：{text(note['uncertainty'])}；实际已查来源：{text(note['source_ids'] or None)}。",
+                          f"- 现场：现金 {text(seen['cash'])}，来客 {text(seen['customer']['customer_name'])}，"
+                          f"所选项价格 {text(seen['selected'].get('price'))}。"])
+            item=seen['item']
+            if item:
+                lines.append(f"- 所选货品：{text(item['item_ref'])}，当前实价 {text(item['native_offer'])}，"
+                             f"标签 {text(item['declared_grade'])}，外观 {text(item['appearance'])}，"
+                             f"同批历史测量：{'有' if item['same_batch_sample_available'] else '无'}。")
+        elif row['status']=='verified':
+            lines.append('- 此历史动作无新版决策摘要。')
+            for skip in note['deferred_items']:
+                v=skip['visible']
+                lines.append(f"- 未选 {text(v['label'])}（{text(v['item_ref'])}）：{text(skip['model_reason'])}；"
+                             f"当前单价 {text(v['native_offer'])}；同访次历史单价 {text(skip['prior_same_visit_offer'])}。")
+        if 'cash_after' in row or 'cash' in row:
+            lines.append(f"- 原版核实动作后现金：{text(row.get('cash_after',row.get('cash')))}。")
+        lines.append('')
+    return '\n'.join(lines)
 
 
 def main():
@@ -125,6 +342,7 @@ def main():
     p.add_argument('work',type=Path)
     p.add_argument('--protected-saves',type=Path)
     p.add_argument('--summary',type=Path)
+    p.add_argument('--markdown',type=Path)
     args=p.parse_args()
     out=summarize(args.work)
     if args.protected_saves:
@@ -134,7 +352,11 @@ def main():
     if args.summary:
         with args.summary.open('x',encoding='utf-8') as f:
             json.dump(out,f,ensure_ascii=False,indent=2)
-    print(json.dumps({k:v for k,v in out.items() if k!='actions'},ensure_ascii=False,indent=2))
+    if args.markdown:
+        with args.markdown.open('x',encoding='utf-8') as f:
+            f.write(markdown(out))
+    compact={k:v for k,v in out.items() if k not in ('actions','timeline','no_dispatch','guard_rejections','supplier_lots')}
+    print(json.dumps(compact,ensure_ascii=False,indent=2))
 
 
 if __name__=='__main__':
