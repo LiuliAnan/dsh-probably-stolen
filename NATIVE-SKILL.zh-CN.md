@@ -43,15 +43,17 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 ### 避免误把成交额当利润
 
-柜台每个 `item_ref` 都单列 `price_evidence`，区分当前原版实价、同一顾客此前实价和未询价；同款另件不会继承价格。对于本会话有核验采购回执的该件库存，另显示 `verified_purchase_cost`，有买方实价时提供 `quoted_less_purchase_cost`。这只是直接买卖价差，没有扣加工、试纸等费用；不设 Python 强制收购价或售价。整轮报表另外分列采购支出、销售实收、未匹配转售的采购占款，以及能用同件回执配对的已实现差额。期初库存成本未知时，销售实收不计为可核验毛利。
+柜台每个 `item_ref` 都单列 `price_evidence`，区分当前原版实价、同一顾客此前实价和未询价；同款另件不会继承价格。对于本会话有核验采购回执的该件库存，另显示 `verified_purchase_cost`，有买方实价时提供 `quoted_less_purchase_cost`。这只是直接买卖价差，没有扣加工、试纸等费用；不设 Python 强制收购价或售价。 `working_capital` 按有回执且尚未匹配转售的采购提供合计占款，既不是库存估值，也不设强制采购上限。整轮报表另外分列采购支出、销售实收、未匹配转售的采购占款，以及能用同件回执配对的已实现差额。期初库存成本未知时，销售实收不计为可核验毛利。
 
 ## 当前范围
 
-适配器已接通可见顾客、逐件询价与收售、展示柜、收柜和夜间服务的单步入口；水质颜色和同批历史测量为观察信息。试纸实际使用、供水/净水设备操作、批发、自动售水和多日经营尚未迁入新 Skill 的动作层，不能把能查到攻略说成已经能操作。独立档已实测完成首日交易、清柜、付费清洁和夜结；尚未验证长期利润和多日经营，也未安装到常用 DSH 配置。见 [真机记录](NATIVE-SKILL-LIVE.zh-CN.md)。
+适配器已接通可见顾客、逐件询价与收售、展示柜、收柜和夜间服务的单步入口。试纸由模型分别选择开盒、用一张检测某个可用的确切实例、关原版读数和关盒；开盒只点清可见耗材，不主动检测。用量由原版工具提示从「未用」到「已使用」的变化与实测面板证明；没有原版同批绑定就不把旧结果当新测。颜色、标签、实测与历史同批证据分别报告。没有开放自动改签或任意工具调用。
+
+供水/净水设备操作、批发、自动售水和多日经营尚未迁入新 Skill 的动作层，不能把能查到攻略说成已经能操作。独立档已实测完成首日交易、清柜、付费清洁和夜结；尚未验证长期利润和多日经营，也未安装到常用 DSH 配置。见 [真机记录](NATIVE-SKILL-LIVE.zh-CN.md)。
 
 ### 实机复测入口
 
-只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 建议优先展出水霓虹灯牌、覆盖供货顾客；`--focus-retail` 建议用可出售的开局库存引流、验证销售回款。`--focus-display-notice` 专门复测营业中补陈列引发的原版说明与夜结；`--focus-counter-occlusion` 关注自然出现的多件供货与议价板遮挡。测试重点互斥，都不强制具体交易或生成顾客。
+只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 建议优先展出水霓虹灯牌、覆盖供货顾客；`--focus-retail` 建议用可出售的开局库存引流、验证销售回款。`--focus-display-notice` 专门复测营业中补陈列引发的原版说明与夜结；`--focus-counter-occlusion` 关注自然出现的多件供货与议价板遮挡。`--focus-water-strip` 验证开局候选的单次检测和同批记忆，`--focus-strip-supplier` 观察能否给自然卖水顾客的合适候选做一次测量。测试重点互斥，都不强制具体交易或生成顾客。
 
 ```powershell
 node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
@@ -60,6 +62,6 @@ node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
   'E:/SteamLibrary/steamapps/common/Probably Stolen' --confirm-named-test --focus-supplier
 ```
 
-若轮次已结束且复核没有未知回执，`scripts/park-native-skill.py <配置> <work> --confirm-only-qa-exit` 可正常退出该独立档以准备复测；它不会加载存档或开始次日。若在夜结前停于已知的「展示次日生效」提示，可加 `--park-known-display-notice`；若停在已证实遮挡了前柜可见性的同一访次，可用 `--park-known-counter-occlusion`。脚本须核对原版现场和本轮审计，不能把该轮标成完成。
+若轮次已结束且复核没有未知回执，`scripts/park-native-skill.py <配置> <work> --confirm-only-qa-exit` 可正常退出该独立档以准备复测；它不会加载存档或开始次日。若在夜结前停于已知的「展示次日生效」提示，可加 `--park-known-display-notice`；若停在已证实遮挡了前柜可见性的同一访次，可用 `--park-known-counter-occlusion`；若停在经审计的开店前试纸盒关闭故障，可用 `--park-known-strip-kit`。若 DSH 持久日志确认为 `MALFORMED_RESPONSE`、已派发操作全部对齐且原版现金可对账，可用 `--park-malformed-model-response` 正常退出独立档。这不重发操作、不恢复租约、也不把该轮标成完成。
 
 终点用 `scripts/verify-native-skill.py <脚本输出的 work 目录>` 复核：普通会话的模型来源、最新观察中的选项、执行参数、原版回执和核验效果必须能对应上。不要把私有 `sessions/` 或 `control/` 当报告分享；可用 `--summary <新 JSON 文件>` 和 `--markdown <新 Markdown 文件>` 输出脱敏的复盘（可同时使用）；用 `--protected-saves <哈希清单>` 一并核对保护档。Markdown 适合读逐件放弃原因和操作时间线，JSON 含决策覆盖率、护栏拒绝与原版回执 ID。DSH 命令行上的长结果只是可能被截断的预览；以完整会话日志和原版审计为准，不用预览计算成交数。

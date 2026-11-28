@@ -23,9 +23,13 @@ export function collectTelemetry(journal,sessionId){
   const events=journal.split(/\r?\n/).filter(line=>line.trim()).map(parse)
   if(!sessionId || events[0]?.id!==sessionId || events[0].delegationDepth!==0) throw new Error('native_skill_journal_identity_mismatch')
   const calls=new Map(), priorResults=new Set()
-  let observations=0, followUpObservations=0, lookups=0, otherTools=0
+  let observations=0, followUpObservations=0, lookups=0, otherTools=0, terminalErrorCode
   const actions=[]
   for(const e of events){
+    if(e.type==='turn/end'){
+      const reason=e.data?.reason
+      terminalErrorCode=reason?.kind==='error' ? (reason.error?.code==='MALFORMED_RESPONSE' ? 'MALFORMED_RESPONSE' : 'HOST_ERROR_UNCLASSIFIED') : undefined
+    }
     if(e.type==='assistant/message'){
       for(const b of e.data?.message?.content??[]){
         if(typeof b.id!=='string' || typeof b.name!=='string') continue
@@ -48,7 +52,7 @@ export function collectTelemetry(journal,sessionId){
     actions.push(row)
     if(out.next_observation?.status==='observed') followUpObservations++
   }
-  return {observations,followUpObservations,lookups,otherTools,actions}
+  return {observations,followUpObservations,lookups,otherTools,actions,terminalErrorCode}
 }
 
 export function collectSessionTelemetry(root,sessionId){

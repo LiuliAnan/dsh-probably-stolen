@@ -177,6 +177,8 @@ class SkillProtocol(unittest.TestCase):
         one,two=out['next_observation']['snapshot']['inventory']
         self.assertEqual(one['verified_purchase_cost'],35)
         self.assertNotIn('verified_purchase_cost',two)
+        self.assertEqual(out['next_observation']['snapshot']['working_capital'],
+                         {'verified_unsold_items':1,'cash_tied_in_verified_purchases':35})
         self.head.project.side_effect=None
         self.head.project.return_value=({'day':1,'counter':[water(ref,30,True),water(other)],'customer':{'visit_ref':'v-buyer'}},
             {NATIVE:{'public':{'kind':'sell_one','item_ref':ref,'price':30}}})

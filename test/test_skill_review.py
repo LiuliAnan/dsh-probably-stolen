@@ -33,6 +33,17 @@ class SkillReview(unittest.TestCase):
         self.assertIsNone(check(observation('购买1物品',available=False)))
         self.assertIsNone(check(observation('出售1物品',readiness=ready|{'counter_goods_complete':True})))
 
+    def test_only_same_exact_unmodified_lot_matches_water_history(self):
+        sample={'source':'actual_native_water_strip_panel','scan_sequence':1,'tested':'铁锈水','purity_display':'91.14%'}
+        memo={'available':True,'historical':True,'current_measurement':False,'split_count':0,
+            'scope':'same_observation_session_and_liquid_lot','evidence':sample|{'item_id':'bucket','tool_item_id':'paper'}}
+        row={'item_ref':REPORT['short_item_ref']('bucket'),'water_memory':memo}
+        check=REPORT['water_memory_matches']
+        self.assertTrue(check(row,'paper','bucket',sample))
+        self.assertFalse(check(row,'another-strip','bucket',sample))
+        self.assertFalse(check(row|{'water_memory':memo|{'split_count':1}},'paper','bucket',sample))
+        self.assertFalse(check(row|{'water_memory':memo|{'current_measurement':True}},'paper','bucket',sample))
+
     def test_embedded_observation_proves_next_step_against_local_audit(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); scope={'session_id':'native-qa','slot_id':999}
@@ -72,9 +83,13 @@ class SkillReview(unittest.TestCase):
             call(1,'observe',{},observation(1,[option('open_shop')]))
             action(1,'open_shop',observation(2,[option('call_guest')]))
             action(2,'call_guest',observation(3,[]))
+            events.append({'type':'turn/end','data':{'reason':{'kind':'error','error':
+                {'code':'MALFORMED_RESPONSE','message':'private-text'}}}})
             j=root/'sessions/synthetic.jsonl'; j.parent.mkdir(); j.write_text('\n'.join(json.dumps(e) for e in events),encoding='utf-8')
             review=REPORT['summarize'](root)
             self.assertEqual(review['follow_up_observations'],2)
+            self.assertEqual(review['terminal_error_code'],'MALFORMED_RESPONSE')
+            self.assertNotIn('private-text',REPORT['markdown'](review))
             self.assertIn('历史动作无新版决策摘要',REPORT['markdown'](review))
             self.assertEqual(review['actions'][0]['next_observation_id'],review['actions'][1]['observation_id'])
             run=json.loads((root/'result.json').read_text(encoding='utf-8'))

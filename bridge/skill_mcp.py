@@ -92,6 +92,8 @@ class SkillRun:
         self.activation_code=None
         self.last_consumed=None
         self.purchase_costs={}
+        self.strip_binding=None
+        self.used_strips=set()
 
     def check_scope(self):
         p=permit(self.root)
@@ -179,6 +181,13 @@ class SkillRun:
                                   'visible_clear_controls':controls}
         return aliases
 
+    def head(self,scope,audit):
+        head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
+        head.water_lab_enabled=True
+        head.strip_binding=self.strip_binding
+        head.used_strips=frozenset(self.used_strips)
+        return head
+
     def observe(self,lease=None,activation_code=None):
         with self.mutex:
             if self.root is None:
@@ -195,7 +204,7 @@ class SkillRun:
                 self.ticket=None
                 scope,_=self.check_scope()
                 audit=self.audit('observe')
-                head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
+                head=self.head(scope,audit)
                 snapshot,options=head.project()
                 if self.frozen():
                     return reject('run_frozen')
@@ -231,6 +240,8 @@ class SkillRun:
 
     def attach_trade_facts(self,snapshot):
         """Typed price evidence per item, independent of the tooltip or model's assessment."""
+        snapshot['working_capital']={'verified_unsold_items':len(self.purchase_costs),
+                                     'cash_tied_in_verified_purchases':sum(self.purchase_costs.values())}
         for item in snapshot.get('counter',[]):
             ref=item.get('item_ref')
             live=item.get('offer') if item.get('quote_state')=='native_single_quote' else None
@@ -271,7 +282,8 @@ class SkillRun:
         if selected is None:
             raise Review('observation_option_missing')
         ref=selected.get('item_ref')
-        item=counter.get(ref) or next((i for i in snapshot.get('inventory',[]) if ref and i.get('item_ref')==ref),None)
+        seen_items=(*snapshot.get('inventory',[]),*snapshot.get('water_lab',{}).get('candidates',[]))
+        item=counter.get(ref) or next((i for i in seen_items if ref and i.get('item_ref')==ref),None)
         customer=snapshot.get('customer',{})
         # Actual source evidence is what lookup returned, not whatever ID the model types.
         allowed=list(dict.fromkeys(x for x in decision.sources if x in self.returned_sources))
@@ -292,7 +304,7 @@ class SkillRun:
                 'observed':{'cash':snapshot.get('cash'),'day':snapshot.get('day'),'store_state':snapshot.get('store_state'),
                             'customer':{k:customer.get(k) for k in ('customer_name','visit_ref','intent','arrived','greeting_started')},
                             'wait_reason':snapshot.get('readiness',{}).get('wait_reason'),
-                            'selected':{k:selected[k] for k in ('kind','item_ref','price') if k in selected},
+                            'selected':{k:selected[k] for k in ('kind','item_ref','price','strip_cost','strip_ref') if k in selected},
                             'item':item_evidence(item) if item else None,
                             'available_actions':dict(Counter(o['kind'] for o in options))}}
 
@@ -354,7 +366,7 @@ class SkillRun:
             try:
                 write(lock/'intent.json',binding)
                 audit.log('skill-intent',binding|{'decision':decision_record})
-                head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
+                head=self.head(scope,audit)
                 snapshot,options=head.project(preflight=True)
                 chosen=self.visit_options(snapshot,options).get(native_id)
             except ERRORS:
@@ -395,7 +407,14 @@ class SkillRun:
                 return reply|{'next':'stop'}
             if result.get('status')=='verified':
                 selected=decision_record['observed']['selected']
-                self.remember_verified_trade(selected.get('item_ref'),result.get('kind'),result)
+                kind=result.get('kind')
+                self.remember_verified_trade(selected.get('item_ref'),kind,result)
+                if kind=='test_water_strip':
+                    tool,target=(chosen['args'][k] for k in ('item_id','target_item_id'))
+                    self.used_strips.add(tool)
+                    self.strip_binding=(tool,target,selected['item_ref'])
+                elif kind=='close_strip_result':
+                    self.strip_binding=None
             if result.get('status')=='verified' or result.get('code') in ('option_changed_refresh','stale_native_button_refresh'):
                 # A read only; the durable outcome has already been recorded. A failed read
                 # does not invalidate the verified action or cause a retry of that action.

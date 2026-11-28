@@ -64,11 +64,12 @@ def check_decision(record, args, snap, option, returned_sources, previous_offers
     assert note['deferred_items']==deferred
     assert note['unmatched_item_count']==len(model.get('deferred_items') or [])-len(deferred)
     customer=snap['customer']; ref=option.get('item_ref')
-    selected=counter.get(ref) or next((i for i in snap.get('inventory',[]) if ref and i.get('item_ref')==ref),None)
+    seen_items=(*snap.get('inventory',[]),*snap.get('water_lab',{}).get('candidates',[]))
+    selected=counter.get(ref) or next((i for i in seen_items if ref and i.get('item_ref')==ref),None)
     evidence={'cash':snap['cash'],'day':snap['day'],'store_state':snap.get('store_state'),
               'customer':{k:customer.get(k) for k in ('customer_name','visit_ref','intent','arrived','greeting_started')},
               'wait_reason':snap.get('readiness',{}).get('wait_reason'),
-              'selected':{k:option[k] for k in ('kind','item_ref','price') if k in option},
+              'selected':{k:option[k] for k in ('kind','item_ref','price','strip_cost','strip_ref') if k in option},
               'item':visible_item(selected) if selected else None,
               'available_actions':dict(Counter(o['kind'] for o in snap['options']))}
     assert evidence==record['observed'], 'decision evidence differs from the observed game state'
@@ -121,6 +122,42 @@ def obscured_single_quote(snapshot):
     return 'buy_one' if match[1]=='购买' else 'sell_one'
 
 
+def short_item_ref(item_id):
+    return 'i-'+hashlib.sha256(item_id.encode()).hexdigest()[:12]
+
+
+def verify_strip_receipt(intent, receipt, after, option, snapshot):
+    args=intent['args']; tool,target=args['item_id'],args['target_item_id']
+    assert intent['operation']=='items.use' and tool!=target
+    assert short_item_ref(tool)==option['strip_ref']==after['strip_ref']
+    assert short_item_ref(target)==option['item_ref']==after['item_ref']
+    assert after['cash']==snapshot['cash'] and option['strip_cost']==after['strips_used']==1
+    assert snapshot['water_lab']['state']=='kit_open' and snapshot['water_lab']['fresh_strips']>=1
+    before,used=(receipt['data'][key] for key in ('source_before','source_after'))
+    def title(row):
+        return re.sub(r'<[^>]*>','',row['text'].splitlines()[0]).strip()
+    assert before['item_id']==used['item_id']==tool and before['count']==used['count']==1
+    assert title(before)=='水质检测试纸' and title(used)=='水质检测试纸（已使用）'
+    sample=after['water_strip_sample']
+    native=receipt['data']['diagnostic']
+    assert native['item_id']==target and native['tool_item_id']==tool and native['available'] is True
+    assert native['kind']=='water_strip' and native['source']=='actual_native_water_strip_panel'
+    assert native['sample_mode']=='single_use_strip_snapshot' and native['scan_sequence']>0
+    assert all(native[k]==sample[k] for k in ('scan_sequence','tested','labelled','purity_display','sample_mode','source'))
+    return tool,target,sample
+
+
+def water_memory_matches(row, tool, target, sample):
+    memo=row.get('water_memory',{})
+    if (row.get('item_ref')!=short_item_ref(target) or memo.get('available') is not True
+            or memo.get('historical') is not True or memo.get('current_measurement') is not False
+            or memo.get('scope')!='same_observation_session_and_liquid_lot' or memo.get('split_count')!=0):
+        return False
+    evidence=memo.get('evidence',{})
+    return (evidence.get('item_id')==target and evidence.get('tool_item_id')==tool
+            and all(evidence.get(k)==sample[k] for k in ('source','scan_sequence','tested','purity_display')))
+
+
 def summarize(work):
     run = read(work/'result.json')
     control = work/'control'
@@ -131,6 +168,14 @@ def summarize(work):
     journal, = (work/'sessions').glob('**/*.jsonl')
     events = [json.loads(line) for line in journal.read_text(encoding='utf-8').splitlines() if line]
     assert events[0]['id']==run['sessionId'] and events[0]['delegationDepth']==0
+    end=next((e['data']['reason'] for e in reversed(events) if e['type']=='turn/end'),{})
+    terminal_error=None
+    if end.get('kind')=='error':
+        error=end.get('error')
+        terminal_error=('MALFORMED_RESPONSE' if isinstance(error,dict) and error.get('code')=='MALFORMED_RESPONSE'
+                        else 'HOST_ERROR_UNCLASSIFIED')
+    if 'terminalErrorCode' in run:
+        assert run['terminalErrorCode']==terminal_error
     model = read(REPO/'reference'/'model-route.json')
     blocks = {}
     for event in events:
@@ -169,6 +214,7 @@ def summarize(work):
     used_embedded_ids=set()
     journal_actions=[]
     purchase_costs={}
+    strip_evidence=[]
 
     def record_observation(out,step,*,embedded=False):
         nonlocal current,visit,last_offers,embedded_observations
@@ -176,6 +222,9 @@ def summarize(work):
         current=out['observation_id']
         assert snap==observation_audit[current], 'journal and local observation diverged'
         observations[current]=(snap,step)
+        if 'working_capital' in snap:
+            assert snap['working_capital']=={'verified_unsold_items':len(purchase_costs),
+                                             'cash_tied_in_verified_purchases':sum(purchase_costs.values())}
         if embedded:
             embedded_observations+=1
             embedded_ids.add(current)
@@ -268,6 +317,8 @@ def summarize(work):
             assert step<data['step']
             entry.update({'dispatch_id':dispatch,'observation_id':current,'option_id':opt['option_id'],
                           'action':opt['kind']})
+            if opt['kind'] in ('buy_one','sell_one') and 'working_capital' in snap:
+                entry['working_capital_before']=snap['working_capital']
             if 'decision' in binding:
                 entry['decision']=check_decision(binding['decision'],args,snap,opt,actual_sources,last_offers,
                                                  [x for x in (args.get('lease'),activation) if x])
@@ -336,6 +387,21 @@ def summarize(work):
             entry['visible_notice']=snap['modal']['text']
             assert out['after']['display_notice_no_longer_visible'] is True
             assert out['after']['day']==snap['day'] and out['after']['cash']==snap['cash']
+        if out['kind']=='test_water_strip':
+            tool,target,sample=verify_strip_receipt(native,receipt,out['after'],opt,snap)
+            assert not any(prior==tool for prior,_,_,_ in strip_evidence), 'tested with same original strip twice'
+            entry['water_strip_sample']=sample
+            entry['strips_used']=1
+            entry['fresh_strips_before']=snap['water_lab']['fresh_strips']
+            strip_evidence.append((tool,target,sample,entry))
+        if out['kind']=='close_strip_result':
+            assert snap['water_lab']['state']=='strip_result' and snap['water_lab']['item_ref']==opt['item_ref']
+            assert out['after']['strip_panel_closed'] is True and out['after']['cash']==snap['cash']
+            assert native['operation']=='tools.close' and native['args']=={'kind':'water_strip'}
+        if out['kind']=='close_strip_kit':
+            assert snap['water_lab']['state']=='kit_open' and snap['water_lab']['kit_ref']==opt['item_ref']
+            assert out['after']['strip_kit_open'] is False and out['after']['cash']==snap['cash']
+            assert native['operation']=='action.execute' and native['args']['action_id'].startswith('window_close:')
         if out['kind'] in ('close_shop','finish_night'):
             assert not snap['counter'] and snap['readiness']['counter_goods_complete']
         selected=next((i for i in snap.get('counter',[]) if i['item_ref']==opt.get('item_ref')), {})
@@ -393,12 +459,35 @@ def summarize(work):
             if lot is not None:
                 lot.setdefault('deferred',[]).append({'action':row.get('action'),'status':row['status'],**item})
     obscured_quotes=[(snap,kind) for snap,_ in observations.values() if (kind:=obscured_single_quote(snap))]
+    for tool,target,sample,row in strip_evidence:
+        result_closed=next((r for r in checked if r['action']=='close_strip_result' and r['model_step']>row['model_step']),None)
+        kit_closed=next((r for r in checked if r['action']=='close_strip_kit' and r['model_step']>row['model_step']),None)
+        row['fresh_strips_after']=None
+        row['memory_seen_after_result_closed']=False
+        row['memory_seen_after_kit_closed']=False
+        if not result_closed:
+            continue
+        for snap,step in observations.values():
+            if step<result_closed['model_step']:
+                continue
+            lab=snap.get('water_lab',{})
+            if lab.get('state')=='kit_open' and type(lab.get('fresh_strips')) is int and row['fresh_strips_after'] is None:
+                row['fresh_strips_after']=lab['fresh_strips']
+            seen=(*snap.get('counter',[]),*snap.get('inventory',[]),*lab.get('candidates',[]))
+            if not any(water_memory_matches(item,tool,target,sample) for item in seen):
+                continue
+            row['memory_seen_after_result_closed']=True
+            if kit_closed and step>=kit_closed['model_step'] and not lab.get('active'):
+                row['memory_seen_after_kit_closed']=True
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
-            'finished':run['finished'],'lookups':run['lookups'],'observations':run['observations'],
+            'finished':run['finished'],'terminal_error_code':terminal_error,'lookups':run['lookups'],'observations':run['observations'],
             'follow_up_observations':embedded_observations,'follow_up_tickets_used':len(used_embedded_ids),
             'occlusion_checks':{'observed_single_buttons':len(obscured_quotes),
                 'observed_single_options':sum(any(o['kind']==kind for o in snap['options']) for snap,kind in obscured_quotes),
                 'verified_single_trades':sum(r.get('single_trade_under_occlusion') is True for r in checked)},
+            'strip_checks':{'verified_consumed':len(strip_evidence),
+                'memory_confirmed_after_result_close':sum(row['memory_seen_after_result_closed'] for _,_,_,row in strip_evidence),
+                'memory_confirmed_after_kit_close':sum(row['memory_seen_after_kit_closed'] for _,_,_,row in strip_evidence)},
             'cli_preview_actions_recovered':journal_recoveries,'cli_preview_omissions':run.get('previewOmissions',0),
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in journal_actions if r['status']!='verified')),
@@ -426,10 +515,16 @@ def markdown(report):
            ('无可配对的已实现转售毛利。' if account['realized_gross_before_other_costs'] is None else
             f"同件已实现买卖差额：{account['realized_gross_before_other_costs']}（未扣其他直接费用，不是净利润）。"),'',
            ]
+    if termination:=report.get('terminal_error_code'):
+        lines.extend([f"DSH 中断类别：{termination}。此类别不代表游戏回调成功或失败，请看独立审计。",''])
     if occlusion:=report.get('occlusion_checks'):
         lines.extend([f"前柜投影不完整时：看到原版单件按钮的观察 {occlusion['observed_single_buttons']}；"
                       f"成功生成对应指定单件选项的观察 {occlusion['observed_single_options']}；"
                       f"核实成交 {occlusion['verified_single_trades']}。",''])
+    if strip:=report.get('strip_checks'):
+        lines.extend([f"试纸原版确认用量：{strip['verified_consumed']}；"
+                      f"关闭结果后核对同批历史：{strip['memory_confirmed_after_result_close']}；"
+                      f"关盒后仍核对到：{strip['memory_confirmed_after_kit_close']}。",''])
     lines.extend(['## 卖水货品',''])
     for lot in report['supplier_lots']:
         lines.append(f"- {text(lot['item_ref'])} · {text(lot['item'])} · {text(lot['declared_label'])} · "
@@ -449,6 +544,12 @@ def markdown(report):
                       f"原版回执：{text(row.get('native_receipt_id'))}。"])
         if row.get('single_trade_under_occlusion'):
             lines.append('- 前柜投影视野不完整；已用原版单件按钮、唯一后柜货和该件报价核验。')
+        if sample:=row.get('water_strip_sample'):
+            lines.append(f"- 原版一次性试纸：{text(sample['tested'])}，{text(sample['purity_display'])}；"
+                         f"{text(sample['labelled'])}；用量 {row['strips_used']} 张。")
+            lines.append(f"- 未用试纸可见张数：{row['fresh_strips_before']} → {text(row['fresh_strips_after'])}；"
+                         f"关面板后同批历史：{'有' if row['memory_seen_after_result_closed'] else '未核实'}；"
+                         f"关盒后：{'有' if row['memory_seen_after_kit_closed'] else '未核实'}。")
         if 'visible_notice' in row:
             lines.append(f"- 已核验原版提示关闭：{text(row['visible_notice'])}")
         if 'ticket_consumed_at_step' in row:
@@ -478,6 +579,9 @@ def markdown(report):
                              f"当前单价 {text(v['native_offer'])}；同访次历史单价 {text(skip['prior_same_visit_offer'])}。")
         elif row['status']=='verified':
             lines.append('- 此历史动作无新版决策摘要。')
+        if capital:=row.get('working_capital_before'):
+            lines.append(f"- 操作前已核验但未转售采购：{capital['verified_unsold_items']} 件，"
+                         f"历史占款 {capital['cash_tied_in_verified_purchases']}。")
         if 'cash_after' in row or 'cash' in row:
             lines.append(f"- 原版核实动作后现金：{text(row.get('cash_after',row.get('cash')))}。")
         lines.append('')

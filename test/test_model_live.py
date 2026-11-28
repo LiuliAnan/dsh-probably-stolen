@@ -198,6 +198,42 @@ class VisitProjection(unittest.TestCase):
         self.assertFalse(self.options('return_item'))
         self.assertFalse(self.options('dismiss_guest'))
 
+    def test_specific_kit_close_can_rebind_version_but_not_owner_or_button(self):
+        self.stage.water_lab_enabled=True
+        self.data['readiness']['negotiation_open']=False
+        kit={'item_id':'kit','label':'水质检测试剂盒','count':1,'container_id':'stock'}
+        control={'id':'window_close:42','label':'关闭窗口：水质检测试剂盒','input':'click'}
+        window={'id':'window:kit','open':True,'owner_item_ids':['kit'],'can_close':True,'actions':[control['id']]}
+        epoch=1
+        def state(resource,light=False):
+            rows={'run':{'day_counter':1},'items':[kit],'actions':[control],'windows':{'entries':[window]}}
+            return {'state_version':epoch,'data':rows[resource]}
+        self.stage.state=Mock(side_effect=state)
+        def close():
+            opts=self.stage.project()[1]
+            return next((key,row) for key,row in opts.items() if row['public']['kind']=='close_strip_kit')
+        key,old=close(); epoch=9; key2,new=close()
+        self.assertEqual(key,key2)
+        self.assertNotEqual(old['args']['expected_state_version'],new['args']['expected_state_version'])
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder); self.stage.root=path;self.stage.audit=SimpleNamespace(path=path)
+            def fake(op,args,proof):
+                self.assertEqual(args['expected_state_version'],11)
+                live.write(path/'00002-dispatch-receipt.json',{'operation':op,'status':'invoked',
+                    'request':{'args':args},'request_id':'native-close'})
+                return {}
+            self.stage.change=Mock(side_effect=fake)
+            epoch=11
+            self.assertEqual(self.stage.dispatch(new)['status'],'verified')
+            self.stage.change.assert_called_once()
+            self.stage.change.reset_mock()
+            control['label']='其它控件'
+            self.assertEqual(self.stage.dispatch(new)['code'],'option_changed_refresh')
+            self.stage.change.assert_not_called()
+            self.assertNotEqual(close()[0],key)
+        window['owner_item_ids'].append('another-box')
+        self.assertFalse(self.options('close_strip_kit'))
+
     def test_front_valuation_is_not_a_quoted_unit_price(self):
         item={'item_id':'bottle1','label':'瓶装水（标准）','side':'front','offer':None}
         described=lambda:live.ModelShift.describe_item(self.stage,item,enrich=False)

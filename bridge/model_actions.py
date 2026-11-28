@@ -18,6 +18,7 @@ from pawnshop_mcp.shift import Audit, CREDIT, Review, Shift, StaleActionBeforeDi
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shopkeeper import arm, permit, read, scope_receipt, write
+from water_lab import WaterLab, STRIP_ACTIONS, is_water, strip_marked_used
 
 MODEL = read(Path(__file__).resolve().parents[1]/'reference'/'model-route.json')
 DISPLAY_NOTICE='当日营业开始后放入展示柜的物品，要到第二天才会生效。请在开店前布置好展示柜。'
@@ -63,7 +64,7 @@ def nightly_price(night,cash):
     return total if total is not None and after('你的资金')==cash and total<=cash else None
 
 
-class ModelShift(Shift):
+class ModelShift(Shift,WaterLab):
     def __init__(self,client,scope,audit,root,mode):
         super().__init__(client,scope,audit)
         self.root,self.mode=root,mode
@@ -71,6 +72,21 @@ class ModelShift(Shift):
     def dispatch(self, option):
         if (self.root/'STOP.json').exists():
             return reject('operator_paused')
+        kind=option['public']['kind']
+        if 'control_binding' in option:
+            # Only a specifically re-identified kit close can survive a render epoch change.
+            # Preflight already re-bound the original owner/window/button triple. Refresh the
+            # original version immediately before dispatch, without replaying any callback.
+            if kind!='close_strip_kit' or option['operation']!='action.execute':
+                raise Review('unexpected_version_rebind')
+            fresh=self.state('actions')
+            action_id=option['args']['action_id']
+            label=option['control_binding']['button_label']
+            if sum(a['id']==action_id and a.get('label')==label and a.get('input')=='click' for a in fresh['data'])!=1:
+                return reject('option_changed_refresh')
+            option['args']={**option['args'],'expected_state_version':fresh['state_version']}
+            if (self.root/'STOP.json').exists():
+                return reject('operator_paused')
         try:
             data=self.change(option['operation'],option['args'],option['verify'])
         except StaleActionBeforeDispatch:
@@ -83,7 +99,11 @@ class ModelShift(Shift):
             raise Review('native_receipt_request_mismatch')
         if option['operation'] in ('trade.buy','trade.sell'):
             option['after'].update({k:data[k] for k in ('verified','cash_before','cash_after','price','goods') if k in data})
-        return {'status':'verified','kind':option['public']['kind'],'receipt_id':receipt['request_id'], 'native_operation':receipt['operation'],
+        if kind=='test_water_strip':
+            if not strip_marked_used(data,option['args']['item_id']):
+                raise Review('one_strip_use_not_verified_by_original_receipt')
+            option['after']['native_strip_marked_used']=True
+        return {'status':'verified','kind':kind,'receipt_id':receipt['request_id'], 'native_operation':receipt['operation'],
                 'native_receipt_status':receipt['status'], 'after':option['after']}
 
     def project(self,*,preflight=False):
@@ -100,7 +120,7 @@ class ModelShift(Shift):
         ledger=self.read('shop.ledger')
         active_report=panel.get('night_report_open') is True
         options={}
-        def add(kind,label,op,args,proof=None,extra=None):
+        def add(kind,label,op,args,proof=None,extra=None,*,control_binding=None):
             after={}
             def observed():
                 result=proof()
@@ -108,11 +128,15 @@ class ModelShift(Shift):
                     after.update(result)
                 return bool(result)
             row={'kind':kind,'label':label,**(extra or {})}
-            key='a-'+hashlib.sha256(rect([self.scope,day,store,cust,cash,row,op,args]).encode()).hexdigest()[:20]
+            stable=({k:v for k,v in args.items() if k!='expected_state_version'}|{'binding':control_binding}
+                    if control_binding else args)
+            key='a-'+hashlib.sha256(rect([self.scope,day,store,cust,cash,row,op,stable]).encode()).hexdigest()[:20]
             if key in options:
                 raise Review('ambiguous_native_option')
             options[key]={'public':{'option_id':key,**row}, 'operation':op,'args':args,
                           'verify':observed if proof else None,'after':after}
+            if control_binding:
+                options[key]['control_binding']=control_binding
         def shop(kind,label,action,expected,needs_customer=False):
             def proof():
                 current=self.trade()
@@ -137,6 +161,8 @@ class ModelShift(Shift):
             self.shift_options(public,add,shop,trade,panel,day,store,cust,cash,ready,goods,safe,empty,blocking,active_report,preflight)
         if public.get('modal'):
             options={key:o for key,o in options.items() if o['public']['kind']=='ack_display_notice'}
+        elif public.get('water_lab',{}).get('active'):
+            options={key:o for key,o in options.items() if o['public']['kind'] in STRIP_ACTIONS}
         public['options']=[o['public'] for o in options.values()]
         return public,options
 
@@ -174,6 +200,12 @@ class ModelShift(Shift):
                             'unexplained_cash_delta':0}
         if active_report:
             return # Closing evidence stays on-screen; no transition to day 2.
+        if self.water_lab_enabled and store in (1,2) and (self.strip_binding or not r['negotiation_open']):
+            can_open=(not blocking and safe and r['can_arrange'] and
+                      (not cust or t['arrived'] is True and t['greeting_started'] is True))
+            if self.water_lab(public,add,t,cash,actions,item_ref,can_open=can_open,preflight=preflight):
+                public['counter']=[self.describe_item(g,enrich=not preflight) for g in goods[:25]]
+                return
         # Recognize one documented informational modal, not any generic confirmation.
         confirm=unique(lambda x:x['id'].startswith('button:') and x['label']=='确认')
         if actions.get('complete') is True and confirm and all(x is confirm or x['id'].startswith('control_hints:') for x in clicks):
@@ -295,7 +327,7 @@ class ModelShift(Shift):
             price=item.get('offer')
             public['quote_state']=('native_single_quote' if type(price) is int and price>=0 else
                                     'front_no_single_quote' if item['side']=='front' else 'single_quote_not_visible')
-        if enrich and (item.get('side') in ('front','back') or any(x in item.get('label','') for x in ('瓶装水','桶装水','水桶','水壶','水罐'))):
+        if enrich and (item.get('side') in ('front','back') or is_water(item.get('label'))):
             iid,token=item.get('item_id'),item.get('item_token') or item.get('observation',{}).get('token')
             if iid and token:
                 try:
