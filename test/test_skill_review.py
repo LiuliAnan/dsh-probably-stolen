@@ -32,6 +32,13 @@ class SkillReview(unittest.TestCase):
         pour=row('pour_water',5,'i-jug',target_ref='i-bottle',target_was_empty=True,transferred_ml=750)
         sale=row('sell_one',6,'i-bottle',price=58)
         check=REPORT['negotiation_checks']
+        # A small batch can be profitable without ever trying a too-large bottle first.
+        cleaned=row('purify_water',6,'i-bottle')
+        direct=check([pour,cleaned,sale | {'model_step':8}],[])
+        self.assertEqual(direct['same_visit_split_sales'],[
+            {'visit_ref':'v-first','source_ref':'i-jug','target_ref':'i-bottle','transferred_ml':750,
+             'target_sale':58,'purified_before_sale':True}])
+        self.assertFalse(direct['over_budget_splits'])
         self.assertEqual(check([pour,sale],[quote(4,'i-jug',owned=True)])['over_budget_splits'],[
             {'visit_ref':'v-first','source_ref':'i-jug','target_ref':'i-bottle','source_quote':167,
              'budget_at_source_quote':98,'source_price_kind':'native_single_quote','transferred_ml':750,'target_sale':58}])
@@ -52,7 +59,9 @@ class SkillReview(unittest.TestCase):
                                [quote(4,'i-jug',owned=True)])['over_budget_splits'],[])
         for unlinked in ([sale | {'visit_ref':'v-other'}],[row('fill_water',6,'i-bottle'),sale],
                          [sale | {'item_ref':'i-other'}]):
-            self.assertIsNone(check([pour,*unlinked],[quote(4,'i-jug',owned=True)])['over_budget_splits'][0]['target_sale'])
+            checked=check([pour,*unlinked],[quote(4,'i-jug',owned=True)])
+            self.assertIsNone(checked['over_budget_splits'][0]['target_sale'])
+            self.assertFalse(checked['same_visit_split_sales'])
         strip=row('test_water_strip',8,'i-supplier',strip_target_is_seller_goods=True,
                   water_strip_sample={'tested':'幽灵水','purity_display':'97.29%'})
         end=row('dismiss_guest',12,None)

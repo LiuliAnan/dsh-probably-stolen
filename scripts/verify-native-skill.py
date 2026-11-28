@@ -185,7 +185,7 @@ def water_memory_matches(row, tool, target, sample):
 
 def negotiation_checks(actions, observations):
     """Classify receipt-linked examples, not model claims about why it traded."""
-    seller_strips, buyer_splits = [], []
+    seller_strips, buyer_splits, split_sales = [], [], []
     refusals, by_observation = {}, {}
     for snap, step in observations:
         negotiation=snap.get('negotiation',{})
@@ -238,24 +238,28 @@ def negotiation_checks(actions, observations):
                 'later_purchase':purchase['action'] if purchase else None,
                 'visit_ended':any(later['action'] == 'dismiss_guest' for later in same_visit)})
         if row['action'] == 'pour_water' and row.get('target_was_empty') is True:
+            target=row['target_ref']
+            sold,purified=None,False
+            for later in same_visit:
+                if later['action']=='sell_one' and later.get('item_ref')==target:
+                    sold=later['price']
+                    break
+                if later['action']=='purify_water' and later.get('item_ref')==target:
+                    purified=True  # Verified treatment in-place, still the same filled bottle.
+                if later['action'] in ('pour_water','fill_water','drain_water') and target in (
+                        later.get('item_ref'),later.get('target_ref')):
+                    break  # A later re-pour, fill or drain breaks the linkage.
+            split={'visit_ref':visit,'source_ref':ref,'target_ref':target,
+                   'transferred_ml':row['transferred_ml'],'target_sale':sold}
+            if sold is not None:
+                split_sales.append(split | {'purified_before_sale':purified})
             price, negotiation, source = prior_quote(row, ref, owned=True)
             budget = negotiation.get('customer_budget')
-            if (type(budget) is not int or type(price) is not int or budget >= price or
-                    negotiation.get('budget_evidence') not in ('native_business_label','active_panel_explicit_budget_text')):
-                continue
-            target = row['target_ref']
-            sold = None
-            for later in same_visit:
-                if later['action'] == 'sell_one' and later.get('item_ref') == target:
-                    sold = later['price']
-                    break
-                if later['action'] in ('pour_water','purify_water','fill_water','drain_water') and target in (
-                        later.get('item_ref'),later.get('target_ref')):
-                    break  # Cannot attribute the later sale to this transfer alone.
-            buyer_splits.append({'visit_ref':visit,'source_ref':ref,'target_ref':target,'source_quote':price,
-                'budget_at_source_quote':budget,'source_price_kind':source,
-                'transferred_ml':row['transferred_ml'],'target_sale':sold})
-    return {'budget_refusals':list(refusals.values()),'seller_strips':seller_strips,'over_budget_splits':buyer_splits}
+            if (type(budget) is int and type(price) is int and budget<price and
+                    negotiation.get('budget_evidence') in ('native_business_label','active_panel_explicit_budget_text')):
+                buyer_splits.append(split | {'source_quote':price,'budget_at_source_quote':budget,'source_price_kind':source})
+    return {'budget_refusals':list(refusals.values()),'seller_strips':seller_strips,'over_budget_splits':buyer_splits,
+            'same_visit_split_sales':split_sales}
 
 
 def summarize(work):
@@ -528,7 +532,12 @@ def summarize(work):
             assert out['after']['cash']==snap['cash']
         if out['kind']=='pour_water':
             assert native['operation']=='items.use'
-            assert out['after']['transferred_ml']==opt['transferred_ml']
+            assert short_item_ref(native['args']['item_id'])==opt['item_ref']
+            assert short_item_ref(native['args']['target_item_id'])==opt['target_ref']
+            after,ml=out['after'],opt['transferred_ml']
+            assert type(ml) is int and ml>0 and after['transferred_ml']==ml
+            assert after['source_after_ml']==opt['volume_ml']-ml
+            assert after['target_after_ml']==opt['target_before_ml']+ml
             entry['target_was_empty']=opt['target_before_ml']==0
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
@@ -715,6 +724,9 @@ def markdown(report):
         for r in checks['budget_refusals']:
             lines.append(f"- {text(r['visit_ref'])}：原版拒绝 {text(r['item_ref'])} 的预算不符报价，"
                          f"面板总计 {r['displayed_total']}，明示预算 {r['customer_budget']}；不是可成交价。")
+        for r in checks['same_visit_split_sales']:
+            lines.append(f"- {text(r['visit_ref'])}：从 {text(r['source_ref'])} 分装 {r['transferred_ml']} mL 到空瓶 {text(r['target_ref'])}；"
+                         f"{'原瓶净化后' if r['purified_before_sale'] else ''}同访次实收 {r['target_sale']}。")
         if not checks['over_budget_splits']:
             lines.append('- 未见「原件面板金额超过明示预算 → 同访次从该件分装至空瓶」的完整证据。')
         for r in checks['over_budget_splits']:
