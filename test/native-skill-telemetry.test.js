@@ -35,3 +35,24 @@ test('malformed DSH reply is separated from native actions without printing prov
   assert.equal(result.actions.length,1)
   assert(!JSON.stringify(result).includes('PRIVATE'))
 })
+
+test('compaction replacements point to their original result and cannot create a second action',()=>{
+  const payload=JSON.stringify({status:'verified',kind:'print_bottle',dispatch_id:'act-1'})
+  const rows=journal(payload).split('\n').map(JSON.parse)
+  const original=rows.at(-1)
+  Object.assign(original,{seq:31,surfaceOp:'append',sourceEventSeqs:[30]})
+  Object.assign(original.data,{turn:1,step:2})
+  Object.assign(original.data.message,{id:'m1',role:'tool',source:{kind:'mcp'},isError:false})
+  const prune={type:'compaction/prune',seq:50,data:{shadowedRange:{start:31,end:31},shadowedSeqs:[31],shadowedTokenCount:500}}
+  const replacement=structuredClone(original)
+  Object.assign(replacement,{seq:51,surfaceOp:{op:'replace',startSeq:31,endSeq:31},sourceEventSeqs:[31]})
+  replacement.data.message.content=[{text:'short display only'}]
+  const collect=extra=>collectTelemetry([...rows,...extra].map(x=>JSON.stringify(x)).join('\n'),'session-x')
+  const trusted=collect([prune,replacement])
+  assert.equal(trusted.compactedResults,1)
+  assert.equal(trusted.actions.length,1)
+  assert.equal(trusted.actions[0].kind,'print_bottle')
+  assert.throws(()=>collect([replacement]),{message:'native_skill_journal_duplicate_result'})
+  replacement.data.message.id='inadmissible_other_message'
+  assert.throws(()=>collect([prune,replacement]),{message:'native_skill_journal_duplicate_result'})
+})

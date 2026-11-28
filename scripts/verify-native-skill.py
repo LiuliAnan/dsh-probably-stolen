@@ -262,6 +262,150 @@ def negotiation_checks(actions, observations):
             'same_visit_split_sales':split_sales}
 
 
+def printed_stock_cycles(checked):
+    result=[]
+    for pos,row in enumerate(checked):
+        if row['action']!='print_bottle':
+            continue
+        change=row.get('infrastructure',{}); ref=change.get('product_ref')
+        if not ref:
+            continue
+        tail=checked[pos+1:]
+        take=next((i for i,r in enumerate(tail) if r['action']=='unload_device' and r.get('item_ref')==ref),None)
+        sold=next((r for r in tail[take+1:] if r['action']=='sell_one' and r.get('item_ref')==ref),None) if take is not None else None
+        result.append(change|{'took_same_instance':take is not None,'cash_from_same_instance':sold['price'] if sold else None})
+    return result
+
+
+def infrastructure_evidence(entry, native, receipt, observation, option, after, audit):
+    """Audit each new domain from original exact receipt and/or post-action independent queries."""
+    kind=entry['action']; args=native['args']; data=receipt['data']
+    cash=observation['cash']
+    # Readbacks must follow the dispatched request; preflight snapshots cannot prove an effect.
+    dispatch=next(audit.glob('*-dispatch-receipt.json')).name
+    def reads(op):
+        return [read(p)['data'] for p in sorted(audit.glob(f'*-read-{op}.json')) if p.name>dispatch]
+    def ref(iid):
+        return 'i-'+hashlib.sha256(iid.encode()).hexdigest()[:12]
+    if kind in ('load_device','unload_device'):
+        assert native['operation']=='items.move' and ref(args['item_id'])==option['item_ref']
+        assert after['exact_instance_relocated'] is True and after['cash']==cash
+        assert any(r.get('resource')=='stored_items' and any(
+            row['item_id']==args['item_id'] and row.get('container_id')==args['container_id'] and row.get('count')==1 for row in r['data'])
+            for r in reads('state.query'))
+        entry['infrastructure']={'device_ref':option['device_ref'],'slot':option['slot_role'],'item_ref':option['item_ref']}
+    if kind=='print_bottle':
+        assert native['operation']=='action.execute' and args['action_id'].startswith('machine_button:')
+        assert after['capacity_ml']>0
+        assert (after['cash_after']==cash and after['converter_cash_paid']==0 and after['energy_used_kj']>0 or
+                after['converter_cash_paid']>0 and after['cash_after']==cash-after['converter_cash_paid'])
+        assert any(m.get('item_id') and ref(m['item_id'])==option['device_ref'] and any(
+            s['role']=='output' and len(s['members'])==1 and ref(s['members'][0])==after['product_ref'] for s in m['containers'])
+            for m in reads('machines.inspect'))
+        entry['infrastructure']={k:after[k] for k in ('product_ref','product','capacity_ml','energy_used_kj','converter_cash_paid')}
+    if kind=='scan_water':
+        assert native['operation']=='items.use' and ref(args['target_item_id'])==option['item_ref'] and ref(args['item_id'])==option['tool_ref']
+        assert data['measurement']['item_id']==args['target_item_id'] and data['measurement']['tool_item_id']==args['item_id']
+        if after['reading_verification']=='native_live_readback':
+            samples=reads('water.inspect')
+        else:
+            assert after['reading_verification']=='matching_native_sample_record'
+            samples=[r['evidence'] for k in reads('knowledge.read') if k.get('present') is True and k.get('item_id')==args['target_item_id']
+                     for r in k.get('records',[]) if r.get('kind')=='water' and r.get('source')=='historical_actual_tool_result'
+                     and r.get('validity')=='no_observed_change']
+        assert any(m.get('available') is True and m.get('item_id')==args['target_item_id'] and m.get('tool_item_id')==args['item_id'] and
+                   m.get('scan_sequence')==data['measurement']['scan_sequence']==after['reading']['scan_sequence'] and
+                   m.get('tested')==after['reading']['tested'] and m.get('components')==after['reading'].get('components')
+                   for m in samples)
+        entry['infrastructure']={'item_ref':option['item_ref'],'tested':after['reading']['tested'],'volume_ml':option['volume_ml'],
+                                 'strip_used':False}
+    if kind in ('open_phone','close_phone','dial_contact','network_browse','network_select','network_tab','network_close'):
+        premises=reads('network.inspect')
+        assert after['cash']==cash
+        if kind in ('open_phone','close_phone'):
+            wanted=kind=='open_phone'
+            assert native['operation']=='network.phone' and args=={'open':wanted} and after['phone_open'] is wanted
+            assert any(n.get('phone',{}).get('open') is wanted for n in premises)
+        elif kind=='dial_contact':
+            assert native['operation']=='network.dial' and args['number']==after['dialled']==option['number']
+            assert after['call_effect']=='native_phone_display_changed_not_purchase'
+            preflight_reads=[read(p)['data'] for p in sorted(audit.glob('*-read-network.inspect.json')) if p.name<dispatch]
+            assert preflight_reads
+            before=preflight_reads[-1].get('phone',{})
+            assert before.get('open') is True
+            assert any(n.get('available') is True or n.get('phone',{}).get('status_text')!=before.get('status_text')
+                       or n.get('phone',{}).get('number_display')!=before.get('number_display') for n in premises)
+        elif kind=='network_select':
+            assert native['operation']=='network.select' and args['upgrade_id']==option['upgrade_id']==after['upgrade_id']
+            assert after['quote_ready'] and any(n.get('selected',{}).get('upgrade_id')==args['upgrade_id'] and n.get('quote_id') and
+                       (n.get('quote') or {}).get('cost')==option['cost'] and n.get('cash')==cash for n in premises)
+        elif kind=='network_tab':
+            assert native['operation']=='network.tab' and after['tab_index']==args['index']
+            assert any(n.get('tab_index')==args['index'] for n in premises)
+        else:
+            expected=kind=='network_browse'
+            assert native['operation']==('action.execute' if expected else 'network.close') and after['network_open'] is expected
+            assert any(n.get('available') is expected for n in premises)
+        entry['infrastructure']=after
+    if kind=='buy_one' and option.get('replenishment_candidate') is True:
+        entry['infrastructure']={'supplier_purchase':True,'item_ref':option['item_ref'],'paid':after['price']}
+    if kind in ('pay_rent','buy_property','network_purchase','collect_fountain'):
+        if kind in ('pay_rent','buy_property'):
+            label='rent_payment' if kind=='pay_rent' else 'property_purchase'
+            assert native['operation']=='action.execute' and after['cash_before']==cash and after['day']==observation['day']
+            assert after['cash_after']==cash-option['price']
+            key='rent_paid' if kind=='pay_rent' else 'property_cost'
+            assert after[key]==option['price']
+            if kind=='buy_property':
+                assert after['property_paid'] and after['ending_id']=='buyout'
+                assert any(r.get('ending',{}).get('id')=='buyout' and r['ending'].get('visible') is True for r in reads('business.inspect'))
+            else:
+                assert after['arrears_after']==0
+            field='transactions'
+            eq=lambda r:r.get('mode')==label and r.get('verified') is True and r.get('day')==after['day'] and r.get('price')==after[key] and r.get('cash_before')==cash and r.get('cash_after')==after['cash_after']
+        elif kind=='network_purchase':
+            assert native['operation']=='network.purchase' and data['verified'] is True and data['official_unlock_event_observed'] is True
+            assert data['quote_id']==args['quote_id'] and data['upgrade_id']==args['upgrade_id']==after['upgrade_id']
+            assert data['cash_before']==cash and data['cash_spent']==after['cash_paid'] and data['favor_spent']==after['favor_paid']
+            assert cash-after['cash_paid']==after['cash_after']
+            field='network_payments'
+            eq=lambda r:r.get('quote_id')==args['quote_id'] and r.get('verified') is True and r.get('upgrade_id')==args['upgrade_id']
+        else:
+            assert native['operation']=='vending.collect' and data['verified'] is True and data['item_id']==args['item_id']
+            assert after['collected']==option['collectable']>0 and after['stored_cash_after']==0 and after['cash_after']==cash+after['collected']
+            assert any(m.get('item_id')==args['item_id'] and m.get('cash_stored')==0 for m in reads('vending.inspect'))
+            field='vending_collections'
+            eq=lambda r:r.get('item_id')==args['item_id'] and r.get('collected')==after['collected']
+        assert any(l.get('cash_reconciled') is True and l.get('unexplained_cash_delta')==0 and
+                   l.get('actual_cash')==after['cash_after'] and any(eq(r) for r in l.get(field,[])) for l in reads('shop.ledger'))
+        entry['infrastructure']=after
+    if kind=='finish_night' and 'device_night_evidence' in after:
+        entry['device_night_evidence']=after['device_night_evidence']
+
+
+def logical_journal(events):
+    """DSH histories append pruning metadata plus display replacements, not second executions."""
+    prior={}; replacements=0; keep=[]; previous=None
+    for ev in events:
+        adjacent,previous=previous,ev
+        if ev['type']=='tool/result':
+            m=ev['data']['message']; cid=m['toolCallId']
+            if cid in prior:
+                src=prior[cid]; seq=src['seq']; proof=adjacent['data']
+                assert src.get('surfaceOp')=='append' and type(seq) is int and ev['seq']>seq
+                assert ev.get('surfaceOp')=={'op':'replace','startSeq':seq,'endSeq':seq}
+                assert ev.get('sourceEventSeqs')==[seq] and adjacent['type']=='compaction/prune' and adjacent['seq']==ev['seq']-1
+                assert proof['shadowedRange']=={'start':seq,'end':seq} and proof['shadowedSeqs']==[seq]
+                assert all(src['data'][k]==ev['data'][k] for k in ('turn','step'))
+                assert {k:v for k,v in m.items() if k!='content'}=={k:v for k,v in src['data']['message'].items() if k!='content'}
+                replacements+=1
+                continue
+            assert not isinstance(ev.get('surfaceOp'),dict) or ev['surfaceOp'].get('op')!='replace'
+            prior[cid]=ev
+        keep.append(ev)
+    return keep,replacements
+
+
 def summarize(work):
     run = read(work/'result.json')
     control = work/'control'
@@ -274,6 +418,12 @@ def summarize(work):
     assert (control/'pending').exists() is run['pending'], 'pending state differs from launcher result'
     journal, = (work/'sessions').glob('**/*.jsonl')
     events = [json.loads(line) for line in journal.read_text(encoding='utf-8').splitlines() if line]
+    events,compacted_results=logical_journal(events)
+    recovered_telemetry=run.get('telemetryError')=='native_skill_journal_duplicate_result'
+    if recovered_telemetry:
+        assert compacted_results and not run.get('actions') and run['otherTools']==0
+    elif 'compactedResults' in run:
+        assert run['compactedResults']==compacted_results
     assert events[0]['id']==run['sessionId'] and events[0]['delegationDepth']==0
     end=next((e['data']['reason'] for e in reversed(events) if e['type']=='turn/end'),{})
     terminal_error=None
@@ -292,7 +442,10 @@ def summarize(work):
         assert all(msg['source'].get(k)==v for k,v in model.items()), 'unexpected host model route'
         for block in msg['content']:
             if block.get('name') in {PREFIX+n for n in ('lookup','observe','act')}:
+                assert block['id'] not in blocks
                 blocks[block['id']]=(block['name'],block['arguments'])
+            elif recovered_telemetry:
+                assert 'name' not in block or 'id' not in block, 'unexpected tool in recovery journal'
     claim_path=control/'skill-claim.json'
     claim=read(claim_path) if claim_path.is_file() else None
     observation_audit={}
@@ -394,6 +547,7 @@ def summarize(work):
         data=event['data']; msg=data['message']; cid=msg['toolCallId']
         tool, raw_args=blocks.get(cid,(None,None))
         if tool is None:
+            assert not recovered_telemetry, 'unattributed tool result in recovery journal'
             continue
         if msg.get('isError'):
             tool_errors[tool.rsplit('__',1)[-1]]+=1
@@ -462,6 +616,16 @@ def summarize(work):
                 assert sent['args']==receipt['request']['args'] and receipt['session_id']==scope['session_id']
                 assert receipt['status']=='rejected' and receipt['data']['error']=='stale_state'
                 assert not list(audit.glob('*-dispatch-effect.json'))
+            if entry['code']=='native_phone_unreachable':
+                assert dispatch and opt['kind']=='open_phone'
+                sent=single(audit,'dispatch-intent'); receipt=single(audit,'dispatch-receipt')
+                assert sent['request_id']==receipt['request_id'] and sent['identity']==scope and receipt['session_id']==scope['session_id']
+                assert sent['operation']==receipt['operation']=='network.phone'
+                assert sent['args']==receipt['request']['args']=={'open':True}
+                assert receipt['status']=='rejected' and receipt['data']['error'] in {
+                    'native_phone_unavailable','native_world_interaction_blocked',
+                    'native_phone_object_unavailable','native_phone_interaction_unavailable'}
+                assert not list(audit.glob('*-dispatch-effect.json'))
             if out.get('ticket_state') in ('consumed','not_latest','expired','no_active_ticket'):
                 entry['ticket_state']=out['ticket_state']
             not_executed.append(entry); timeline.append(entry)
@@ -482,6 +646,7 @@ def summarize(work):
         assert native['request_id']==receipt['request_id']==effect['request_id']==out['receipt_id']
         assert effect['observed'] is True and out['receipt_id'] not in receipts
         receipts.add(out['receipt_id'])
+        infrastructure_evidence(entry,native,receipt,snap,opt,out['after'],audit)
         if out['kind'] in ('buy_one','sell_one'):
             # The server-side request used this exact single-item price and its receipt matches cash.
             price=opt['price']; after=out['after']
@@ -583,7 +748,9 @@ def summarize(work):
             assert cycle['cash_before']==snap['cash'] and cycle['cash_after']==out['after']['cash']
             entry['observed_nightly_cash_delta']=cycle['delta']
             entry['native_cumulative_ledger']={k:ledger[k] for k in ('opening_cash','sales_income','purchases_cost',
-                'nightly_cycle_delta','rent_cost','actual_cash','unexplained_cash_delta')}
+                'nightly_cycle_delta','rent_cost','actual_cash','unexplained_cash_delta',
+                'network_cash_cost','vending_collected_income','daytime_converter_cost','property_purchase_cost') if k in ledger}
+            entry['native_cumulative_ledger']['vending_uncollected_total']=sum(r['cash_stored'] for r in ledger.get('vending_uncollected',[]))
         if out['kind'] in ('close_shop','finish_night'):
             assert not snap['counter'] and snap['readiness']['counter_goods_complete']
         selected=next((i for i in snap.get('counter',[]) if i['item_ref']==opt.get('item_ref')), {})
@@ -599,7 +766,7 @@ def summarize(work):
         checked.append(entry); timeline.append(entry)
         attach_follow_up(out,entry,data['step'])
     assert skill_injected(events)
-    logged_actions=run['actions']
+    logged_actions=journal_actions if recovered_telemetry else run['actions']
     assert len(logged_actions)==len(journal_actions)
     journal_recoveries=0
     for logged,actual in zip(logged_actions,journal_actions,strict=True):
@@ -633,6 +800,14 @@ def summarize(work):
     nights=[row for row in checked if row['action']=='finish_night']
     assert len(nights)<=days and [r['day'] for r in nights]==list(range(2,2+len(nights)))
     assert (len(nights)==days)==run['finished']
+    ending_file=control/'skill-ending.json'
+    if run.get('ending'):
+        assert run['ending']=='buyout' and not run['finished'] and not run['pending'] and ending_file.is_file()
+        marker=read(ending_file)
+        assert checked[-1]['action']=='buy_property' and checked[-1]['native_receipt_id']==marker['receipt_id']
+        assert checked[-1]['infrastructure']==marker['after'] and marker['after']['ending_id']=='buyout'
+    else:
+        assert not ending_file.exists()
     report_days=[r['day'] for r in checked if r['action']=='ack_morning_report']
     assert report_days==list(range(2,2+len(report_days)))
     assert max(0,len(nights)-1)<=len(report_days)<=min(len(nights),days-1)
@@ -671,7 +846,10 @@ def summarize(work):
             if kit_closed and step>=kit_closed['model_step'] and not lab.get('active'):
                 row['memory_seen_after_kit_closed']=True
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
-            'finished':run['finished'],'terminal_error_code':terminal_error,'lookups':run['lookups'],'observations':run['observations'],
+            'finished':run['finished'],'ending':run.get('ending'),'terminal_error_code':terminal_error,
+            'compacted_display_results':compacted_results,'telemetry_recovered_from_originals':recovered_telemetry,
+            'lookups':sum(e['type']=='tool/result' and blocks.get(e['data']['message']['toolCallId'],('',''))[0]==PREFIX+'lookup' for e in events) if recovered_telemetry else run['lookups'],
+            'observations':sum(e['type']=='tool/result' and blocks.get(e['data']['message']['toolCallId'],('',''))[0]==PREFIX+'observe' for e in events) if recovered_telemetry else run['observations'],
             'follow_up_observations':embedded_observations,'follow_up_tickets_used':len(used_embedded_ids),
             'occlusion_checks':{'observed_single_buttons':len(obscured_quotes),
                 'observed_single_options':sum(any(o['kind']==kind for o in snap['options']) for snap,kind in obscured_quotes),
@@ -686,6 +864,9 @@ def summarize(work):
             'night':after_night,'nights':nights,'authorized_days':days,'supplier_lots':list(supplier_lots.values()),'actions':checked,
             'negotiation_checks':negotiation_checks(checked,list(observations.values())),
             'trade_account':trade_account(checked),
+            'printed_stock_cycles':printed_stock_cycles(checked),
+            'infrastructure_checks':[{k:r[k] for k in ('day','action','infrastructure','device_night_evidence') if k in r}
+                                     for r in checked if 'infrastructure' in r or 'device_night_evidence' in r],
             'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
             'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors)}
 
@@ -739,6 +920,17 @@ def markdown(report):
             lines.append(f"- {text(r['visit_ref'])} · {text(r['item_ref'])}：付款前仍为卖家货；"
                          f"检测前所见原版单价 {text(r['quoted_before_strip'])}；"
                          f"读数 {text(r['tested'])} {text(r['purity_display'])}；{outcome}。")
+        lines.append('')
+    if infra:=report.get('infrastructure_checks'):
+        lines.extend(['## 设备、补货及付款原版回执',''])
+        for check in infra:
+            if effect:=check.get('infrastructure'):
+                lines.append(f"- 第 {text(check.get('day'))} 天 · {text(check['action'])}：{text(effect)}。")
+            for device in check.get('device_night_evidence',[]):
+                lines.append(f"- 原版过夜观察：{text(device)}。无水量或质量读数不判定净化/出水成功，机内余额不计钱包。")
+        for chain in report.get('printed_stock_cycles',[]):
+            lines.append(f"- 同一打印品 {text(chain['product_ref'])}：{text(chain['capacity_ml'])} mL，"
+                         f"取回：{'已核验' if chain['took_same_instance'] else '未核验'}；零售实收 {text(chain['cash_from_same_instance'])}（不是净利润）。")
         lines.append('')
     if report.get('nights'):
         lines.extend(['## 每晚核账',''])

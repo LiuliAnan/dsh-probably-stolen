@@ -330,6 +330,16 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
 
 
+    def test_verified_buyout_stops_at_ending_not_a_forged_morning(self):
+        self.head.project.return_value=({'day':1},{NATIVE:{'public':{'kind':'buy_property','price':12000}}})
+        self.head.dispatch.return_value={'status':'verified','kind':'buy_property','receipt_id':'buyout-1','after':{'ending_id':'buyout'}}
+        lease=self.claim(); ticket=self.ticket(lease)
+        self.assertEqual(self.act(lease,ticket,'buy_property:1')['next'],'stop')
+        self.assertTrue((self.root/'skill-ending.json').exists())
+        self.assertFalse((self.root/'skill-finished.json').exists())
+        self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
+        self.head.dispatch.assert_called_once()
+
     def test_two_explicitly_authorized_days_only_final_night_freezes(self):
         self.grant['day_limit']=2
         (self.root/'skill-grant.json').write_text(json.dumps(self.grant),encoding='utf-8')

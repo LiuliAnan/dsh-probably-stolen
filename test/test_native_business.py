@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import Mock
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
-from model_actions import ModelShift, item_ref, exact_rejected_fixture, write, Review, display_credit_after
+from model_actions import ModelShift, item_ref, exact_pre_callback_rejection, write, Review, display_credit_after
 from production_options import ProductionOptions, PURIFIER
 from trade_evidence import budget_blocked_item, BUDGET_REFUSAL
 
@@ -166,10 +166,10 @@ class FixtureVersion(unittest.TestCase):
             reply={'operation':'water.fill','request_id':'one','session_id':'original','request':{'args':args},
                    'status':'rejected','data':{'error':'stale_state'}}
             write(path/'02-dispatch-receipt.json',reply)
-            self.assertTrue(exact_rejected_fixture(audit,scope,option,error))
-            self.assertFalse(exact_rejected_fixture(audit,scope,option,Review('lost callback result')))
-            self.assertFalse(exact_rejected_fixture(audit,{'session_id':'another'},option,error))
-            self.assertFalse(exact_rejected_fixture(audit,scope,option|{'args':args|{'item_id':'different'}},error))
+            self.assertTrue(exact_pre_callback_rejection(audit,scope,option,error))
+            self.assertFalse(exact_pre_callback_rejection(audit,scope,option,Review('lost callback result')))
+            self.assertFalse(exact_pre_callback_rejection(audit,{'session_id':'another'},option,error))
+            self.assertFalse(exact_pre_callback_rejection(audit,scope,option|{'args':args|{'item_id':'different'}},error))
 
 
 if __name__=='__main__':

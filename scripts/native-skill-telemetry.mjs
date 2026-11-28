@@ -2,6 +2,7 @@
 // Reconcile the saved run against the private DSH journal, emitting only allowlisted fields.
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 const names={lookup:'mcp__pawnshop__lookup',observe:'mcp__pawnshop__observe',act:'mcp__pawnshop__act'}
 const allowed=new Set(Object.values(names))
@@ -22,10 +23,12 @@ function parse(value){
 export function collectTelemetry(journal,sessionId){
   const events=journal.split(/\r?\n/).filter(line=>line.trim()).map(parse)
   if(!sessionId || events[0]?.id!==sessionId || events[0].delegationDepth!==0) throw new Error('native_skill_journal_identity_mismatch')
-  const calls=new Map(), priorResults=new Set()
+  const calls=new Map(), priorResults=new Map()
+  let previous, compactedResults=0
   let observations=0, followUpObservations=0, lookups=0, otherTools=0, terminalErrorCode
   const actions=[]
   for(const e of events){
+    const adjacent=previous; previous=e
     if(e.type==='turn/end'){
       const reason=e.data?.reason
       terminalErrorCode=reason?.kind==='error' ? (reason.error?.code==='MALFORMED_RESPONSE' ? 'MALFORMED_RESPONSE' : 'HOST_ERROR_UNCLASSIFIED') : undefined
@@ -41,8 +44,22 @@ export function collectTelemetry(journal,sessionId){
     if(e.type!=='tool/result') continue
     const m=e.data?.message, tool=calls.get(m?.toolCallId)
     if(!allowed.has(tool)) throw new Error('native_skill_journal_unattributed_result')
-    if(priorResults.has(m.toolCallId)) throw new Error('native_skill_journal_duplicate_result')
-    priorResults.add(m.toolCallId)
+    if(priorResults.has(m.toolCallId)) {
+      const original=priorResults.get(m.toolCallId), seq=original.seq
+      const {content:_, ...binding}=m, {content:__, ...prior}=original.data.message
+      const range={start:seq,end:seq}
+      if(original.surfaceOp!=='append' || !Number.isInteger(seq) || !(e.seq>seq) ||
+         !isDeepStrictEqual(e.surfaceOp,{op:'replace',startSeq:seq,endSeq:seq}) ||
+         !isDeepStrictEqual(e.sourceEventSeqs,[seq]) || adjacent?.type!=='compaction/prune' ||
+         adjacent.seq!==e.seq-1 || !isDeepStrictEqual(adjacent.data?.shadowedRange,range) ||
+         !isDeepStrictEqual(adjacent.data?.shadowedSeqs,[seq]) || original.data.turn!==e.data.turn ||
+         original.data.step!==e.data.step || !isDeepStrictEqual(binding,prior))
+        throw new Error('native_skill_journal_duplicate_result')
+      compactedResults++
+      continue // DSH shortened a historical display message; no new tool call or receipt.
+    }
+    if(e.surfaceOp?.op==='replace') throw new Error('native_skill_journal_duplicate_result')
+    priorResults.set(m.toolCallId,e)
     if(tool===names.lookup) lookups++
     if(tool===names.observe) observations++
     if(tool!==names.act) continue
@@ -52,7 +69,7 @@ export function collectTelemetry(journal,sessionId){
     actions.push(row)
     if(out.next_observation?.status==='observed') followUpObservations++
   }
-  return {observations,followUpObservations,lookups,otherTools,actions,terminalErrorCode}
+  return {observations,followUpObservations,lookups,otherTools,actions,terminalErrorCode,compactedResults}
 }
 
 export function collectSessionTelemetry(root,sessionId){

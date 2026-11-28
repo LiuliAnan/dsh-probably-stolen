@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)] [switch]$ConfirmNamedTest,
     [ValidateRange(1, 7)] [int]$Days = 1,
-    [ValidateSet('business-cycle', 'negotiation-quality')] [string]$Focus = 'business-cycle',
+    [ValidateSet('business-cycle', 'negotiation-quality', 'infrastructure', 'network-entry')] [string]$Focus = 'business-cycle',
     [string]$Harness = 'D:/dsh/DeepSeek Harness.exe',
     [string]$Python = 'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe',
     [string]$Config = 'D:/AI-Workspace/probably-stolen-mcp/config.json',

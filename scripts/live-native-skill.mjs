@@ -13,6 +13,8 @@ const dayMode=modes.find(x=>x.startsWith('--days='))
 const dayLimit=dayMode?Number(dayMode.slice(7)):1
 const focus=modes.find(x=>!x.startsWith('--days='))
 const focusPrompts={
+  '--focus-network-entry':'本轮验收经营准备中的电话/人脉。优先用现有原版入口验证能否打开店内电话、查看已知联系人和可达的人脉报价；有需要才读自有王尔德名片。遇到原版限制就停止尝试，照常经营。入手何种能兑现的水商补货/供电由你依据当天现金、前置和租金储备选择，不为了验按钮买无用服务；没有合适项目就退出。已开的人脉页和电话在开店前关好。不得为触发测试预设顾客、加钱或更换存档，仍要空柜关店和晨报核账。',
+  '--focus-infrastructure':'本轮验收设备对水商的实际用途。先用 lookup 查水瓶打印、充电及净水。先做开局打印小批次，不先开没有业务需求的电话和档案箱；若有原版水瓶打印机及电量，结合销路补一个合适规格，核对新瓶和实际耗电后取回；有已经确认不值得零售的原水时，可在值得回收容器的情况下排水再装可用原料（不倒好水，不浪费试纸）。选货、加工、盈亏取舍仍由你决定。如自然遇到退休水商，先比较原版台式机单件实价和打印机里可取回的那节余电；有资金、原水和今晚可用电时，可在关店前准备一次正常夜净化。授权最后一晚不等于续局资产没价值。扫描仪等只在自然出现且合理时入手，不能用开发准备。先确定买家真正收水再动耗材。每晚正常收柜、清洁并核账，没出现机会如实说明。',
   '--focus-business-cycle':'本轮验收合理营业而非动作打卡。开业前查看开局商品、原料、可达设备、资金和展示引来的客户，尽量形成先回款再扩大进货的循环。有可用设备时自行考虑一小批原料分装净化、终检、正确贴标、陈列和出售；缺条件时用现成可售品，不盲买设备。开局原料有攻略线索，不为了知道同批已知信息浪费试纸。每轮需处理自然来的卖家和买家、清柜，核实原版账目和夜间清洁。',
 
   '--focus-negotiation-quality':'本轮关注预算匹配与先验后买，仍以真实营业收益为准。开门前先盘点自有水和小规格空瓶，若已有能交付的水，优先陈列一件成品和供货牌以同时吸引自然水买家与卖水客；否则先评估少量便携加工能否做出可售水，不用原料代替成品引流，也不强占杂货展示位。本轮保留至少一个能当场分装的空瓶候选（若原本就有），不把所有空瓶先灌满。如买家当前预算或需求不适合整瓶，而自有较高档水能分出可交付的小规格，先记下原报价，关议价但不要送客，在同一次访次按原版可用入口操作，再核对小瓶实际原价和利润，是否成交由你决定。对自然卖家逐瓶看实价；按低一档就不值现价且检测确会改变取舍时，优先报价后、付钱前测该瓶。无条件不硬凑或重复用纸；可回款的食物和日用品照常考虑，收柜清洁后如实报告做到与未做到的部分。',
@@ -120,7 +122,7 @@ try {
   const result={...outcome,slot,sessionId,resultKind,cancelled,dayLimit,focus:focus??null,
     ...telemetry, otherTools:Math.max(otherTools,telemetry?.otherTools??0),
     telemetrySource:telemetry?'dsh_persisted_journal':undefined,telemetryError,previewOmissions,
-    finished:existsSync(join(control,'skill-finished.json')),pending:existsSync(join(control,'pending')),
+    finished:existsSync(join(control,'skill-finished.json')),ending:existsSync(join(control,'skill-ending.json'))?'buyout':null,pending:existsSync(join(control,'pending')),
     stderrCodes:[...stderrCodes]}
   writeFileSync(join(work,'result.json'),JSON.stringify(result,null,2)+'\n')
   console.log(JSON.stringify({event:'ended',...result,actions:result.actions?.length}))
@@ -129,7 +131,7 @@ try {
   const checked=py(join(repo,'scripts','verify-native-skill.py'),work,'--summary',report.summary,'--markdown',report.markdown)
   if(checked.status===0) console.log(JSON.stringify({event:'public_review_exported',...report}))
   else console.error('Public review could not be independently verified; keep the stopped QA save for inspection.')
-  if(result.code!==0||!result.finished||result.pending||result.otherTools||telemetryError||checked.status!==0) process.exitCode=1
+  if(result.code!==0||(!result.finished&&!result.ending)||result.pending||result.otherTools||telemetryError||checked.status!==0) process.exitCode=1
 } finally {
   clearTimeout(timeout)
   stop()

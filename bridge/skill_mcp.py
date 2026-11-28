@@ -98,6 +98,11 @@ class SkillRun:
         self.wholesale_lots=[]
         self.modified_water=set()
         self.strip_binding=None
+        self.scanner_binding=None
+        self.phone_session=False
+        self.phone_unavailable_day=None
+        self.contact_call_pending=False
+        self.card_binding=None
         self.label_binding=None
         self.used_strips=set()
         self.verified_nights=0
@@ -113,7 +118,7 @@ class SkillRun:
         return scope,grant
 
     def frozen(self):
-        return any((self.root/name).exists() for name in ('STOP.json','pending','skill-finished.json'))
+        return any((self.root/name).exists() for name in ('STOP.json','pending','skill-finished.json','skill-ending.json'))
 
     def match_lease(self,lease):
         return self.lease is not None and isinstance(lease,str) and len(lease)==len(self.lease) and lease.isascii() and hmac.compare_digest(lease,self.lease)
@@ -192,6 +197,12 @@ class SkillRun:
         head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
         head.water_lab_enabled=True
         head.production_enabled=True
+        head.equipment_enabled=True
+        head.scanner_binding=self.scanner_binding
+        head.phone_session=self.phone_session
+        head.phone_unavailable_day=self.phone_unavailable_day
+        head.contact_call_pending=self.contact_call_pending
+        head.card_binding=self.card_binding
         head.day_limit=permit(self.root)['days']
         head.strip_binding=self.strip_binding
         head.label_binding=self.label_binding
@@ -421,6 +432,9 @@ class SkillRun:
                     self.verified_nights+=1
                     if self.verified_nights==permit(self.root)['days']:
                         write(self.root/'skill-finished.json',result)
+                elif result.get('status')=='verified' and result.get('kind')=='buy_property':
+                    # The native win screen is a separate terminal state, not a nightly settlement.
+                    write(self.root/'skill-ending.json',result)
                 persisted=lock/'intent.json'
                 if persisted.exists():
                     persisted.unlink()
@@ -458,7 +472,25 @@ class SkillRun:
                     self.label_binding=(chosen['args']['target_item_id'],selected['item_ref'],chosen['public']['tested_grade'])
                 elif kind=='close_label_panel':
                     self.label_binding=None
-            if result.get('status')=='verified' or result.get('code') in ('option_changed_refresh','stale_native_button_refresh','stale_native_fixture_refresh'):
+                elif kind=='scan_water':
+                    self.scanner_binding=(chosen['args']['target_item_id'],chosen['args']['item_id'],ref)
+                elif kind=='close_scanner':
+                    self.scanner_binding=None
+                elif kind=='open_phone':
+                    self.phone_session=True
+                elif kind=='dial_contact':
+                    self.contact_call_pending=True
+                elif kind in ('close_phone','network_close'):
+                    self.phone_session=False
+                    self.contact_call_pending=False
+                elif kind=='network_browse':
+                    self.contact_call_pending=False
+                elif kind=='open_contact_card':
+                    self.card_binding=chosen['args']['item_id']
+            if result.get('code')=='native_phone_unreachable':
+                self.phone_unavailable_day=snapshot['day']
+            if result.get('status')=='verified' or result.get('code') in ('option_changed_refresh','stale_native_button_refresh',
+                    'stale_native_fixture_refresh','native_phone_unreachable'):
                 # A read only; the durable outcome has already been recorded. A failed read
                 # does not invalidate the verified action or cause a retry of that action.
                 following=self.observe(lease=lease)
@@ -469,7 +501,7 @@ class SkillRun:
             return reply
 
     def frozen_after_reservation(self):
-        return any((self.root/name).exists() for name in ('STOP.json','skill-finished.json'))
+        return any((self.root/name).exists() for name in ('STOP.json','skill-finished.json','skill-ending.json'))
 
 
 def make_server(settings,root=None):
