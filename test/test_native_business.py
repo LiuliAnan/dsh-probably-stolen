@@ -1,0 +1,142 @@
+import sys
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import unittest
+from unittest.mock import Mock
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
+from model_actions import ModelShift, item_ref, exact_rejected_fixture, write, Review, display_credit_after
+from production_options import ProductionOptions, PURIFIER
+
+
+def row(iid,label,container='stock'):
+    return {'item_id':iid,'label':label,'container_id':container,'count':1,'observation':{'token':'tok-'+iid}}
+
+
+class Workbench(unittest.TestCase):
+    def setUp(self):
+        self.bench=ProductionOptions()
+        self.bench.trade=Mock(return_value={'cash':100})
+        self.text={'raw':'6000 mL / 6000 mL','bottle':'0 mL / 450 mL','tool':'耐久度：75/300'}
+        self.bench.native_detail=lambda a: {'text':self.text.get(a['item_id'])}
+        self.bench.native_target=lambda a: (a['item_id'],a['target_item_id']) in {
+            ('raw','bottle'),('tool','raw'),('bottle','tap'),('raw','sink')}
+        self.items={'data':[row('raw','桶装水'),row('bottle','瓶装水（小）'),row('tool',PURIFIER),
+                            row('tap','水龙头','fixture'),row('sink','排水口','fixture')],'state_version':7}
+        self.options={}
+
+    def project(self):
+        def add(kind,label,op,args,proof,extra,**bindings):
+            self.options[kind]=(op,args,proof,extra,bindings)
+        self.snapshot={}
+        self.bench.production_options(self.snapshot,add,{'containers':{'stock':'stock'}},100,item_ref,view=self.items)
+
+    def test_each_operation_is_independent_and_native_volume_is_checked(self):
+        self.project()
+        self.assertEqual(set(self.options),{'fill_water','drain_water','pour_water','purify_water'})
+        op,args,verify,extra,_=self.options['pour_water']
+        self.assertEqual((op,args['item_id'],args['target_item_id'],extra['transferred_ml']),('items.use','raw','bottle',450))
+        self.assertFalse(verify())
+        self.text.update(raw='5550 mL / 6000 mL',bottle='450 mL / 450 mL')
+        self.assertEqual(verify()['transferred_ml'],450)
+        self.bench.trade.return_value={'cash':99}
+        self.assertFalse(verify())
+
+    def test_durability_is_not_a_verified_grade(self):
+        self.project()
+        _,_,verify,extra,_=self.options['purify_water']
+        self.assertEqual(extra['durability_cost'],60)
+        self.text['tool']='耐久度：15/300'
+        self.assertFalse(verify()['post_process_grade_verified'])
+        self.options.clear(); self.project()
+        self.assertNotIn('purify_water',self.options)
+
+    def test_unknown_or_ambiguous_volume_is_not_invented(self):
+        self.text['bottle']='未显示精度'
+        self.project()
+        self.assertNotIn('pour_water',self.options)
+        self.assertNotIn('fill_water',self.options)
+
+
+    def test_label_picker_exposes_native_choices_but_does_not_choose_for_model(self):
+        grades=['铁锈水','幽灵水','基础水','优质水']
+        q={'rows':[{'category':'水质','selected':1,'options':grades}],'quote_id':'original'}
+        self.bench.label_binding=('bottle',item_ref(row('bottle','瓶装水')),'基础水')
+        self.bench.label_quote=Mock(return_value=q)
+        add=Mock()
+        self.assertTrue(self.bench.label_panel({},add,100))
+        choices=[c.args for c in add.call_args_list if c.args[0]=='set_water_label']
+        self.assertEqual([c[5]['printed_grade'] for c in choices],['铁锈水','基础水','优质水'])
+        self.assertEqual([c[5]['matches_same_batch'] for c in choices],[False,True,False])
+        selection=choices[1]
+        self.assertFalse(selection[4]())
+        q['rows'][0]['selected']=2
+        self.text['bottle']='450 mL / 450 mL\n[已检测] 基础水\n[标签] 幽灵水'
+        self.assertFalse(selection[4](), 'measurement text cannot substitute for the actual printed tag')
+        self.text['bottle']='450 mL / 450 mL\n[标签] 基础水'
+        self.assertEqual(selection[4]()['labelled_grade'],'基础水')
+
+
+class Wholesale(unittest.TestCase):
+    def test_requires_entire_visible_unowned_lot_at_native_price(self):
+        trade={'intent':'SELL','wholesale_total':42,'wholesale':{'available':True},'readiness':{'negotiation_open':True}}
+        goods=[{'item_id':str(i),'label':'瓶装水','count':1,'owned':False,'side':'back'} for i in range(2)]
+        visible=Mock()
+        shift=ModelShift(Mock(),{},Mock(),Path('.'),'shift')
+        for full,staged,cash in ((False,goods,100),(True,goods[:-1],100),(True,goods,41)):
+            shift.wholesale_option(visible,trade,'visitor',cash,full,True,True,goods,staged)
+        visible.assert_not_called()
+        shift.wholesale_option(visible,trade,'visitor',100,True,True,True,goods,goods)
+        self.assertEqual(visible.call_args.args[2:4],('trade.wholesale',{'customer_id':'visitor','expected_price':42}))
+        self.assertEqual(visible.call_args.kwargs['binding_goods'],['0','1'])
+
+
+class BudgetEvidence(unittest.TestCase):
+    def test_budget_needs_exact_unique_original_label_and_credit_text(self):
+        money='98<sprite name="c" tint=1 >'
+        self.assertEqual(display_credit_after(['顾客预算',money], '顾客预算'),98)
+        self.assertIsNone(display_credit_after(['你的资金',money], '顾客预算'))
+        self.assertIsNone(display_credit_after(['顾客预算','98%'], '顾客预算'))
+        self.assertIsNone(display_credit_after(['顾客预算',money,'顾客预算',money], '顾客预算'))
+
+
+class VisitProduction(unittest.TestCase):
+    def test_arrived_guest_can_wait_for_owned_water_packaging_only_off_panel(self):
+        shift=ModelShift(Mock(),{},Mock(),Path('.'),'shift')
+        shift.production_enabled=True
+        shift.inventory_options=Mock()
+        shift.production_options=Mock()
+        shift.read=Mock(return_value={})
+        shift.state=Mock(return_value={'data':[],'complete':True,'state_version':3})
+        trade={'arrived':True,'greeting_started':True,'can_dismiss':False,'intent':'BUY','primary':{'available':False}}
+        ready={'can_greet':False,'can_close_trade':True,'can_arrange':True,'negotiation_open':False}
+        def show(r,*,blocking=False):
+            shift.shift_options({},Mock(),Mock(),trade,{},1,1,'same-buyer',500,r,[],True,True,blocking,False,False)
+        show(ready)
+        shift.production_options.assert_called_once()
+        shift.production_options.reset_mock()
+        show(ready,blocking=True)
+        show(ready|{'negotiation_open':True})
+        shift.production_options.assert_not_called()
+
+
+class FixtureVersion(unittest.TestCase):
+    def test_only_exact_original_pre_callback_rejection_is_refreshable(self):
+        scope={'session_id':'original'}
+        args={'item_id':'bottle','item_token':'original-token','expected_state_version':1}
+        option={'operation':'water.fill','args':args}
+        error=Review('unverified_dispatch:water.fill:one:rejected:stale_state')
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp); audit=Mock(path=path)
+            write(path/'01-dispatch-intent.json',{'operation':'water.fill','request_id':'one','identity':scope,'args':args})
+            reply={'operation':'water.fill','request_id':'one','session_id':'original','request':{'args':args},
+                   'status':'rejected','data':{'error':'stale_state'}}
+            write(path/'02-dispatch-receipt.json',reply)
+            self.assertTrue(exact_rejected_fixture(audit,scope,option,error))
+            self.assertFalse(exact_rejected_fixture(audit,scope,option,Review('lost callback result')))
+            self.assertFalse(exact_rejected_fixture(audit,{'session_id':'another'},option,error))
+            self.assertFalse(exact_rejected_fixture(audit,scope,option|{'args':args|{'item_id':'different'}},error))
+
+
+if __name__=='__main__':
+    unittest.main()

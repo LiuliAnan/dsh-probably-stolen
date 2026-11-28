@@ -10,7 +10,7 @@ import secrets
 import sys
 from pathlib import Path
 from threading import RLock
-from time import monotonic
+from time import monotonic, sleep
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -69,6 +69,9 @@ def item_evidence(item):
     }
 
 
+MAX_SKILL_DAYS = 7
+
+
 class SkillRun:
     """Plain MCP has no trusted DSH session/model metadata. Use a local, one-use grant instead.
 
@@ -92,15 +95,19 @@ class SkillRun:
         self.activation_code=None
         self.last_consumed=None
         self.purchase_costs={}
+        self.wholesale_lots=[]
+        self.modified_water=set()
         self.strip_binding=None
+        self.label_binding=None
         self.used_strips=set()
+        self.verified_nights=0
 
     def check_scope(self):
         p=permit(self.root)
         grant=read(self.root/'skill-grant.json')
         scope=scope_receipt(self.root,p)
         owner=read(self.settings.index.parent/'water-attempts'/str(scope['slot_id'])/'dsh-owner.json')
-        if (p['days']!=1 or p['equipment_cap']!=0 or not RUN_NAME.fullmatch(p['name']) or
+        if (not 1<=p['days']<=MAX_SKILL_DAYS or grant.get('day_limit',1)!=p['days'] or p['equipment_cap']!=0 or not RUN_NAME.fullmatch(p['name']) or
             owner!={'test_root':str(self.root),'scope':scope} or grant['scope']!=scope or grant['transport']!=TRANSPORT):
             raise Review('invalid_skill_scope')
         return scope,grant
@@ -184,7 +191,10 @@ class SkillRun:
     def head(self,scope,audit):
         head=ModelShift(self.game.client(),scope,audit,self.root,'shift')
         head.water_lab_enabled=True
+        head.production_enabled=True
+        head.day_limit=permit(self.root)['days']
         head.strip_binding=self.strip_binding
+        head.label_binding=self.label_binding
         head.used_strips=frozenset(self.used_strips)
         return head
 
@@ -208,7 +218,7 @@ class SkillRun:
                 snapshot,options=head.project()
                 if self.frozen():
                     return reject('run_frozen')
-                if snapshot['day']!=1:
+                if snapshot['day']!=self.verified_nights+1:
                     return reject('test_day_already_finished')
                 self.next_observation+=1
                 token=f'obs-{self.next_observation}'
@@ -242,6 +252,10 @@ class SkillRun:
         """Typed price evidence per item, independent of the tooltip or model's assessment."""
         snapshot['working_capital']={'verified_unsold_items':len(self.purchase_costs),
                                      'cash_tied_in_verified_purchases':sum(self.purchase_costs.values())}
+        if self.wholesale_lots:
+            outstanding=[r for r in self.wholesale_lots if r['remaining']]
+            snapshot['working_capital']['wholesale_lots_open']=[{'paid_for_whole_lot':r['paid'],
+                'remaining_refs':sorted(r['remaining']),'cash_already_recovered':r['received']} for r in outstanding]
         for item in snapshot.get('counter',[]):
             ref=item.get('item_ref')
             live=item.get('offer') if item.get('quote_state')=='native_single_quote' else None
@@ -252,12 +266,18 @@ class SkillRun:
             if item.get('owned') is True and ref in self.purchase_costs:
                 cost=self.purchase_costs[ref]
                 item['verified_purchase_cost']=cost
-                if live is not None:
+                if live is not None and ref not in self.modified_water:
                     item['quoted_less_purchase_cost']=live-cost
         for item in snapshot.get('inventory',[]):
             ref=item.get('item_ref')
             if ref in self.purchase_costs:
                 item['verified_purchase_cost']=self.purchase_costs[ref]
+        for item in (*snapshot.get('counter',[]),*snapshot.get('inventory',[])):
+            ref=item.get('item_ref')
+            if ref in self.modified_water:
+                item['water_processed_since_basis']=True
+            if any(ref in lot['remaining'] for lot in self.wholesale_lots):
+                item['purchase_basis_state']='whole_lot_not_allocated_per_item'
 
     def remember_verified_trade(self,ref,kind,result):
         if not ref or kind not in ('buy_one','sell_one'):
@@ -367,6 +387,7 @@ class SkillRun:
                 write(lock/'intent.json',binding)
                 audit.log('skill-intent',binding|{'decision':decision_record})
                 head=self.head(scope,audit)
+                head.preflight_kind=decision_record['observed']['selected']['kind']
                 snapshot,options=head.project(preflight=True)
                 chosen=self.visit_options(snapshot,options).get(native_id)
             except ERRORS:
@@ -376,7 +397,7 @@ class SkillRun:
                 try:
                     if self.frozen_after_reservation():
                         result=reject('run_frozen')
-                    elif snapshot['day']!=1:
+                    elif snapshot['day']!=self.verified_nights+1:
                         result=reject('test_day_already_finished')
                     elif chosen is None:
                         result=reject('option_changed_refresh')
@@ -395,7 +416,9 @@ class SkillRun:
             try:
                 audit.log('skill-outcome',result|{'at':utc_now()})
                 if result.get('status')=='verified' and result.get('kind')=='finish_night':
-                    write(self.root/'skill-finished.json',result)
+                    self.verified_nights+=1
+                    if self.verified_nights==permit(self.root)['days']:
+                        write(self.root/'skill-finished.json',result)
                 persisted=lock/'intent.json'
                 if persisted.exists():
                     persisted.unlink()
@@ -403,19 +426,37 @@ class SkillRun:
             except ERRORS:
                 return {'status':'unknown_after_dispatch','dispatch_id':dispatch_id,'code':'verify_receipt_do_not_retry'}
             reply=result|{'dispatch_id':dispatch_id,'next':'observe_with_lease'}
-            if result.get('kind')=='finish_night' or self.frozen() or result.get('code') in ('run_frozen','operator_paused'):
+            if self.frozen() or result.get('code') in ('run_frozen','operator_paused'):
                 return reply|{'next':'stop'}
             if result.get('status')=='verified':
                 selected=decision_record['observed']['selected']
                 kind=result.get('kind')
-                self.remember_verified_trade(selected.get('item_ref'),kind,result)
+                ref=selected.get('item_ref')
+                self.remember_verified_trade(ref,kind,result)
+                if kind=='buy_wholesale':
+                    self.wholesale_lots.append({'paid':result['after']['price'],'received':0,
+                        'remaining':{m['item_ref'] for m in chosen['public']['lot_members']}})
+                elif kind=='sell_one':
+                    for lot in self.wholesale_lots:
+                        if ref in lot['remaining']:
+                            lot['remaining'].remove(ref)
+                            lot['received']+=result['after']['price']
+                    self.modified_water.discard(ref)
+                elif kind in ('purify_water','fill_water','drain_water','pour_water'):
+                    self.modified_water.add(ref)
+                    if chosen['public'].get('target_ref'):
+                        self.modified_water.add(chosen['public']['target_ref'])
                 if kind=='test_water_strip':
                     tool,target=(chosen['args'][k] for k in ('item_id','target_item_id'))
                     self.used_strips.add(tool)
                     self.strip_binding=(tool,target,selected['item_ref'])
                 elif kind=='close_strip_result':
                     self.strip_binding=None
-            if result.get('status')=='verified' or result.get('code') in ('option_changed_refresh','stale_native_button_refresh'):
+                elif kind=='open_label_panel':
+                    self.label_binding=(chosen['args']['target_item_id'],selected['item_ref'],chosen['public']['tested_grade'])
+                elif kind=='close_label_panel':
+                    self.label_binding=None
+            if result.get('status')=='verified' or result.get('code') in ('option_changed_refresh','stale_native_button_refresh','stale_native_fixture_refresh'):
                 # A read only; the durable outcome has already been recorded. A failed read
                 # does not invalidate the verified action or cause a retry of that action.
                 following=self.observe(lease=lease)
@@ -465,6 +506,31 @@ def make_server(settings,root=None):
     return server
 
 
+MENU_STARTING=('APIbridge is not running in the game','Game heartbeat is stale; no command submitted')
+
+
+def await_idle_menu(client,timeout):
+    """Read only; never leave another save, clear a dialog, or retry arming."""
+    deadline=monotonic()+timeout
+    while True:
+        try:
+            h=client.heartbeat()
+        except RuntimeError as error:
+            if str(error) not in MENU_STARTING:
+                raise
+        else:
+            if h.get('ready') or h.get('native_dev_mode') or h.get('stopped'):
+                raise Review('an active or stopped game session will not be changed')
+            if h.get('scene')=='EmporiumMenu':
+                if (h.get('mod_version')!='0.17.8' or not h.get('developer_enabled') or
+                    h.get('load_menu_open') or (h.get('load_dialog') or {}).get('open')):
+                    raise Review('requires idle candidate main menu, no load dialog')
+                return
+        if monotonic()>=deadline:
+            raise Review('APIbridge idle main menu did not become available')
+        sleep(.5)
+
+
 def cli():
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest='command',required=True)
@@ -472,6 +538,9 @@ def cli():
     start=commands.add_parser('arm-new'); start.add_argument('--config',required=True,type=Path)
     start.add_argument('--root',required=True,type=Path); start.add_argument('--game',required=True,type=Path)
     start.add_argument('--confirm-named-test',action='store_true',required=True)
+    start.add_argument('--days',type=int,default=1,choices=range(1,MAX_SKILL_DAYS+1))
+    await_menu=commands.add_parser('await-menu'); await_menu.add_argument('--config',required=True,type=Path)
+    await_menu.add_argument('--timeout',type=int,default=45,choices=range(0,61))
     halt=commands.add_parser('stop'); halt.add_argument('--root',type=Path,required=True)
     args=parser.parse_args()
     if args.command=='stop':
@@ -480,14 +549,17 @@ def cli():
             parser.error('not a native skill control root')
         print(stop(root)); return
     settings=Settings.load(args.config.resolve())
+    if args.command=='await-menu':
+        await_idle_menu(Game(settings).client(),args.timeout)
+        print('Original main menu verified without changing the game.'); return
     if args.command=='serve':
         make_server(settings,args.live_root.resolve() if args.live_root else None).run(transport='stdio'); return
     if not args.root.is_absolute() or not args.game.is_absolute():
         parser.error('absolute root and game paths required; start the game at the original main menu')
     root=args.root.resolve()
-    result=arm(root,settings,args.game,'APIbridge-test-DSH-Skill-'+uuid4().hex[:10],1,0)
+    result=arm(root,settings,args.game,'APIbridge-test-DSH-Skill-'+uuid4().hex[:10],args.days,0)
     code=secrets.token_urlsafe(24)
-    write(root/'skill-grant.json',{'activation_hash':digest(code),'scope':result['scope'],'transport':TRANSPORT})
+    write(root/'skill-grant.json',{'activation_hash':digest(code),'scope':result['scope'],'transport':TRANSPORT,'day_limit':args.days})
     print(f"Dedicated QA slot: {result['scope']['slot_id']}\nControl root: {root}\nOne-use activation code: {code}")
 
 

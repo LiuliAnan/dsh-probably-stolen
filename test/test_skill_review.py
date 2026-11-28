@@ -67,27 +67,35 @@ class SkillReview(unittest.TestCase):
                 put(f'control/skill-audit/observe-{i}/00001-skill-observation.json',obs|{'lease_id':'claim'})
                 return obs
             def option(kind):
-                return {'kind':kind,'option_id':kind+':1'}
+                row={'kind':kind,'option_id':kind+':1'}
+                return row|{'capacity_ml':450,'item_ref':'i-fixture-sample'} if kind=='fill_water' else row
             def action(i, kind, following):
                 dispatch='act-'+str(i)*32; key=f'control/skill-audit/{dispatch}'; opt=option(kind); rid=f'native-{i}'
                 args={'option_id':opt['option_id'],'observation_id':f'obs-{i}'}
-                out={'status':'verified','native_operation':'action.execute','kind':kind,'dispatch_id':dispatch,
-                     'receipt_id':rid,'after':{},'next':'use_new_observation','next_observation':following}
+                fixture=kind=='fill_water'
+                operation='water.fill' if fixture else 'action.execute'
+                native_args={'item_id':'visible-bottle'} if fixture else {}
+                native_data={'verified':True,'fixture':'faucet','item_id':'visible-bottle'} if fixture else {}
+                out={'status':'verified','native_operation':operation,'kind':kind,'dispatch_id':dispatch,
+                     'receipt_id':rid,'after':{'cash':100,'volume_ml':450} if fixture else {},
+                     'next':'use_new_observation','next_observation':following}
                 put(key+'/00001-skill-intent.json',args|{'scope':scope,'lease_id':'claim','dispatch_id':dispatch})
-                base={'request_id':rid,'operation':'action.execute'}
-                put(key+'/00002-dispatch-intent.json',base|{'args':{},'identity':scope})
-                put(key+'/00003-dispatch-receipt.json',base|{'request':{'args':{}},'session_id':scope['session_id']})
+                base={'request_id':rid,'operation':operation}
+                put(key+'/00002-dispatch-intent.json',base|{'args':native_args,'identity':scope})
+                put(key+'/00003-dispatch-receipt.json',base|{'request':{'args':native_args},'session_id':scope['session_id'],
+                                                           'data':native_data})
                 put(key+'/00004-dispatch-effect.json',base|{'observed':True})
                 put(key+'/00005-skill-outcome.json',out)
                 call(i+1,'act',args,out)
-            call(1,'observe',{},observation(1,[option('open_shop')]))
-            action(1,'open_shop',observation(2,[option('call_guest')]))
+            call(1,'observe',{},observation(1,[option('fill_water')]))
+            action(1,'fill_water',observation(2,[option('call_guest')]))
             action(2,'call_guest',observation(3,[]))
             events.append({'type':'turn/end','data':{'reason':{'kind':'error','error':
                 {'code':'MALFORMED_RESPONSE','message':'private-text'}}}})
             j=root/'sessions/synthetic.jsonl'; j.parent.mkdir(); j.write_text('\n'.join(json.dumps(e) for e in events),encoding='utf-8')
             review=REPORT['summarize'](root)
             self.assertEqual(review['follow_up_observations'],2)
+            self.assertEqual(review['actions'][0]['plumbing_source'],'faucet')
             self.assertEqual(review['terminal_error_code'],'MALFORMED_RESPONSE')
             self.assertNotIn('private-text',REPORT['markdown'](review))
             self.assertIn('历史动作无新版决策摘要',REPORT['markdown'](review))

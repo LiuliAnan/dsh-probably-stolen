@@ -28,7 +28,7 @@ def main():
     root=args.work/'control'
     permit=verifier['read'](root/'permit.json')
     scope=permit['scope']
-    assert permit['name'].startswith('APIbridge-test-DSH-Skill-') and permit['days']==1
+    assert permit['name'].startswith('APIbridge-test-DSH-Skill-') and 1<=permit['days']<=7
     assert report['slot']==scope['slot_id'] and not report['pending'] and not report['unknown_or_unlinked']
     assert not report['tool_errors_by_kind']
     review=None
@@ -52,6 +52,11 @@ def main():
     bridge=Game(Settings.load(args.config)).client()
     h=bridge.heartbeat()
     assert Game.scope(h)==scope and h.get('ready') is True and not h.get('native_dev_mode') and h.get('mod_version')=='0.17.8'
+    if not review:
+        run=bridge.call('state.query',{'resource':'run','capture':'light'},timeout=10)['data']['data']
+        report_live=bridge.call('shop.report',timeout=10)['data']
+        assert run['day_counter']==permit['days']+1 and report_live.get('night_report_open') is True
+        assert report_live['cash']==report['night']['cash']
     if args.park_known_display_notice:
         visible=bridge.call('state.query',{'resource':'texts'},timeout=10)['data']
         assert visible.get('complete') is True and any(row.get('source')=='currently_rendered_text' and

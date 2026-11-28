@@ -8,8 +8,14 @@ import { fileURLToPath } from 'node:url'
 import { actionProjection, collectSessionTelemetry } from './native-skill-telemetry.mjs'
 
 // Harness launcher only. It never chooses or issues a gameplay action.
-const [harness,python,config,game,confirm,focus]=process.argv.slice(2)
+const [harness,python,config,game,confirm,...modes]=process.argv.slice(2)
+const dayMode=modes.find(x=>x.startsWith('--days='))
+const dayLimit=dayMode?Number(dayMode.slice(7)):1
+const focus=modes.find(x=>!x.startsWith('--days='))
 const focusPrompts={
+  '--focus-business-cycle':'本轮验收合理营业而非动作打卡。开业前查看开局商品、原料、可达设备、资金和展示引来的客户，尽量形成先回款再扩大进货的循环。有可用设备时自行考虑一小批原料分装净化、终检、正确贴标、陈列和出售；缺条件时用现成可售品，不盲买设备。开局原料有攻略线索，不为了知道同批已知信息浪费试纸。每轮需处理自然来的卖家和买家、清柜，核实原版账目和夜间清洁。',
+
+  '--focus-business-supplier':'这轮交叉验收供货与回款。开店前可同时比较一个真能交付的水产品与供货霓虹牌，分别影响哪组顾客；这是水龙头的独立档交叉验收：在有合适自有空瓶及原版入口时，实际用水龙头接满一批可周转的原料，具体选瓶、是否检测或加工由你判断。不倒掉已可卖的好水。逐瓶看自然卖水客的实价、有用水量和风险；一张试纸留给最可能改变决策的候选或确实准备出售的成品。若真有批发，比较整批成本和单件报价，不硬凑批发或盲买设备。仍应收柜、清洁、原版核账，没遇到机会如实报告。',
   '--focus-supplier':'本轮希望覆盖卖水供应：如开门前可展出原版水霓虹灯牌，请优先展出它来招揽卖水客；购买什么仍由你按现场实价和用途判断。',
   '--focus-retail':'本轮目标是验证回款：如有适合出售的开局库存，优先用商品展示吸引买家，而不是只展供货招牌；实际卖什么由你按买家的需求、可见质量和原版买方出价决定。对无明确销路的额外库存控制规模；有合理回款路径时也不要一律拒收。',
   '--focus-display-notice':'本次另需复现原版营业中补陈列的说明：正常接待并处理报价，所有顾客接待完后、关店前，从可用选项中选合适的自有商品补一次展示；如果原版出现已识别的说明 “当天上架明天生效”，确认后仍要继续原版清洁及夜结。商品和交易仍由你决定。',
@@ -17,9 +23,9 @@ const focusPrompts={
   '--focus-strip-supplier':'本轮关注自然来的卖水顾客。开店前如有水霓虹灯牌可展示招揽水源。先询有可能买的具体水瓶实价，价格和用途完全不合适就不测；有一件标签不够可信、实测会改变买或不买时，在不送客的情况下关议价，然后用至多一张试纸测这件顾客的水。关闭面板和盒子，按本来经营判断处理该件。不为这次测试额外采购试纸盒。没有合适卖水客或样本就如实报告，不用开局库存凑测试。',
   '--focus-counter-occlusion':'本轮关注天然出现的多件供货：完整观察后，优先给一种有可能周转的商品做单件询价。如果议价板遮挡前柜，仍看原版明确的单件报价和可用买卖选项，值不值得成交由你决定；关面板后再完整清点、收柜和送客。没有这种客人就照常营业和夜结，不要为制造遮挡反复操作。',
 }
-assert((process.argv.length===7 || process.argv.length===8 && Object.hasOwn(focusPrompts,focus)) && [harness,python,config,game].every(x=>x&&isAbsolute(x)&&existsSync(x)) &&
-  confirm==='--confirm-named-test',
-  `Usage: node scripts/live-native-skill.mjs <Harness.exe> <Python.exe> <config.json> <game-directory> --confirm-named-test [${Object.keys(focusPrompts).join('|')}]`)
+assert(modes.length===Number(Boolean(dayMode))+Number(Boolean(focus)) && (!focus||Object.hasOwn(focusPrompts,focus)) &&
+  (!dayMode||/^--days=[1-7]$/.test(dayMode)) && [harness,python,config,game].every(x=>x&&isAbsolute(x)&&existsSync(x)) && confirm==='--confirm-named-test',
+  `Usage: node scripts/live-native-skill.mjs <Harness.exe> <Python.exe> <config.json> <game-directory> --confirm-named-test [--days=1..7] [${Object.keys(focusPrompts).join('|')}]`)
 const repo=fileURLToPath(new URL('../',import.meta.url)), tag=randomUUID().slice(0,12)
 const profile=`pawnshop-native-live-${tag}`, work=join(repo,'.local',profile), control=join(work,'control'), overlay=join(work,'overlay.json')
 const journalRoot=join(work,'sessions'), skillServer=join(repo,'bridge','skill_mcp.py')
@@ -42,7 +48,9 @@ function stop(){
 }
 for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{ cancelled=true; stop(); child?.kill() })
 try {
-  const arm=py(skillServer,'arm-new','--config',config,'--game',game,'--root',control,'--confirm-named-test')
+  const ready=py(skillServer,'await-menu','--config',config)
+  if(ready.status!==0) throw new Error('No verified idle game main menu. Existing saves and dialogs were left unchanged.')
+  const arm=py(skillServer,'arm-new','--config',config,'--game',game,'--root',control,'--confirm-named-test','--days',String(dayLimit))
   // Never write the arming stdout to a durable file or terminal.
   if(arm.status!==0){
     const code=arm.stderr?.match(/(?:RuntimeError|Review): ([a-zA-Z0-9_: .-]+)/)?.[1]
@@ -62,7 +70,7 @@ try {
     'tool-subagent','tool-subagent-control','tool-subagent-fork','tool-agent-team','tool-plugin-manager',
     'tool-workflow','tool-web','tool-jobs','tool-goal','tool-todo','mcp-resources']) patch.push({id,disabled:true})
   writeFileSync(overlay,JSON.stringify(patch,null,2))
-  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天，授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整首日，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金，夜结后停。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? focusPrompts[focus] : ''}`
+  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天至第 ${dayLimit} 天（含），授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整授权营业期，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金。${dayLimit>1?'中途各晚核账后，只用当前可用的 ack_morning_report 进入下一天；':''}授权最后一晚停在次晨报告。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? focusPrompts[focus] : ''}`
   child=spawn(harness,[...base,'--patch',overlay,'--json','--permission-mode','read-only','--approval-policy','never','-'],
     {cwd:work,env,windowsHide:true,stdio:['pipe','pipe','pipe']})
   child.stdin.on('error',()=>{})
@@ -96,21 +104,26 @@ try {
     if(e.type==='final') resultKind=e.reason?.kind
   })
   const outcome=await new Promise((resolve,reject)=>{
-    timeout=setTimeout(()=>{ cancelled=true; stop(); child.kill() },20*60_000)
+    timeout=setTimeout(()=>{ cancelled=true; stop(); child.kill() },(12+8*dayLimit)*60_000)
     child.once('error',reject)
     child.once('close',(code,signal)=>resolve({code,signal}))
   })
   let telemetry, telemetryError
   try { telemetry=collectSessionTelemetry(journalRoot,sessionId) }
   catch(e){telemetryError=/^native_skill_journal_[a-z_]+$/.test(e.message)?e.message:'native_skill_journal_unavailable'}
-  const result={...outcome,slot,sessionId,resultKind,cancelled,focus:focus??null,
+  const result={...outcome,slot,sessionId,resultKind,cancelled,dayLimit,focus:focus??null,
     ...telemetry, otherTools:Math.max(otherTools,telemetry?.otherTools??0),
     telemetrySource:telemetry?'dsh_persisted_journal':undefined,telemetryError,previewOmissions,
     finished:existsSync(join(control,'skill-finished.json')),pending:existsSync(join(control,'pending')),
     stderrCodes:[...stderrCodes]}
   writeFileSync(join(work,'result.json'),JSON.stringify(result,null,2)+'\n')
   console.log(JSON.stringify({event:'ended',...result,actions:result.actions?.length}))
-  if(result.code!==0||!result.finished||result.pending||result.otherTools||telemetryError) process.exitCode=1
+  stop()
+  const report={summary:join(work,'decision-review.json'),markdown:join(work,'decision-review.md')}
+  const checked=py(join(repo,'scripts','verify-native-skill.py'),work,'--summary',report.summary,'--markdown',report.markdown)
+  if(checked.status===0) console.log(JSON.stringify({event:'public_review_exported',...report}))
+  else console.error('Public review could not be independently verified; keep the stopped QA save for inspection.')
+  if(result.code!==0||!result.finished||result.pending||result.otherTools||telemetryError||checked.status!==0) process.exitCode=1
 } finally {
   clearTimeout(timeout)
   stop()

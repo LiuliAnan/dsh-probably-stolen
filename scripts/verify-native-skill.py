@@ -84,8 +84,18 @@ def trade_account(actions):
     paid=received=linked_gross=unmatched_sale_revenue=0
     hold={}
     linked=[]
+    lots=[]
+    modified=set()
+    processed_sales=0
     for row in actions:
         kind=row['action']
+        if kind in ('pour_water','purify_water','fill_water','drain_water'):
+            modified.update(r for r in (row.get('item_ref'),row.get('target_ref')) if r)
+        if kind=='buy_wholesale':
+            refs={m['item_ref'] for m in row['lot_members']}
+            assert refs
+            lots.append({'paid':row['price'],'received':0,'remaining':refs,'altered':False})
+            paid+=row['price']
         if kind not in ('buy_one','sell_one'):
             continue
         ref,price=row['item_ref'],row['price']
@@ -96,17 +106,30 @@ def trade_account(actions):
             paid+=price
         else:
             received+=price
-            if ref in hold:
+            lot=next((r for r in lots if ref in r['remaining']),None)
+            if lot:
+                lot['remaining'].remove(ref)
+                lot['received']+=price
+                lot['altered']|=ref in modified
+            elif ref in hold and ref in modified:
+                processed_sales+=price
+                hold.pop(ref)
+            elif ref in hold:
                 basis=hold.pop(ref)['paid']
                 linked_gross+=price-basis
                 linked.append({'item_ref':ref,'paid':basis,'received':price,'gross_before_other_costs':price-basis})
             else:
                 unmatched_sale_revenue+=price
+            modified.discard(ref)
     return {'paid_for_inventory':paid,'sales_received':received,'matched_resales':linked,
             'realized_gross_before_other_costs':linked_gross if linked else None,
             'sale_proceeds_with_unknown_cost':unmatched_sale_revenue,
             'cash_tied_in_purchases_not_resold':sum(r['paid'] for r in hold.values()),
-            'purchases_without_matching_sale':list(hold.values())}
+            'whole_lot_cash_not_yet_recovered':sum(max(0,r['paid']-r['received']) for r in lots if r['remaining']),
+            'purchases_without_matching_sale':list(hold.values()),
+            'cash_from_processed_items_with_no_direct_margin':processed_sales,
+            'wholesale_lots':[{'paid':r['paid'],'received':r['received'],'remaining_refs':sorted(r['remaining']),
+                'gross_before_other_costs':r['received']-r['paid'] if not r['remaining'] and not r['altered'] else None} for r in lots]}
 
 
 def obscured_single_quote(snapshot):
@@ -161,7 +184,10 @@ def water_memory_matches(row, tool, target, sample):
 def summarize(work):
     run = read(work/'result.json')
     control = work/'control'
-    scope = read(control/'permit.json')['scope']
+    permit=read(control/'permit.json')
+    scope=permit['scope']
+    days=permit.get('days',1)
+    assert run.get('dayLimit',days)==days
     assert scope==read(control/'new-game'/'00006-confirmed-scope.json') and scope['slot_id']==run['slot']
     assert (control/'STOP.json').exists(), 'still armed or runner not finalized'
     assert (control/'pending').exists() is run['pending'], 'pending state differs from launcher result'
@@ -215,6 +241,8 @@ def summarize(work):
     journal_actions=[]
     purchase_costs={}
     strip_evidence=[]
+    wholesale_lots=[]
+    modified=set()
 
     def record_observation(out,step,*,embedded=False):
         nonlocal current,visit,last_offers,embedded_observations
@@ -223,8 +251,11 @@ def summarize(work):
         assert snap==observation_audit[current], 'journal and local observation diverged'
         observations[current]=(snap,step)
         if 'working_capital' in snap:
-            assert snap['working_capital']=={'verified_unsold_items':len(purchase_costs),
-                                             'cash_tied_in_verified_purchases':sum(purchase_costs.values())}
+            expected={'verified_unsold_items':len(purchase_costs),'cash_tied_in_verified_purchases':sum(purchase_costs.values())}
+            if wholesale_lots:
+                expected['wholesale_lots_open']=[{'paid_for_whole_lot':r['paid'],'remaining_refs':sorted(r['remaining']),
+                    'cash_already_recovered':r['received']} for r in wholesale_lots if r['remaining']]
+            assert snap['working_capital']==expected
         if embedded:
             embedded_observations+=1
             embedded_ids.add(current)
@@ -245,7 +276,7 @@ def summarize(work):
                     'current_native_price':live,'last_seen_same_visit_price':prior}
                 expected=purchase_costs.get(ref) if item.get('owned') is True else None
                 assert item.get('verified_purchase_cost')==expected
-                assert item.get('quoted_less_purchase_cost')==(live-expected if live is not None and expected is not None else None)
+                assert item.get('quoted_less_purchase_cost')==(live-expected if live is not None and expected is not None and not item.get('water_processed_since_basis') else None)
         for item in snap.get('inventory',[]):
             if 'verified_purchase_cost' in item:
                 assert item['verified_purchase_cost']==purchase_costs.get(item.get('item_ref'))
@@ -266,7 +297,7 @@ def summarize(work):
     def attach_follow_up(out,entry,step):
         if 'next_observation' not in out:
             return
-        assert out['next']=='use_new_observation' and out.get('kind')!='finish_night'
+        assert out['next']=='use_new_observation' and (out.get('kind')!='finish_night' or out['after']['day']<=days)
         nxt=out['next_observation']
         assert nxt['status']=='observed' and nxt['observation_id'] not in observations
         record_observation(nxt,step,embedded=True)
@@ -338,6 +369,14 @@ def summarize(work):
                 entry.setdefault('option_id',attempt_option)
             if entry['code']=='option_not_observed_copy_latest' and attempted==current and current in observations:
                 assert not any(o['option_id']==attempt_option for o in observations[current][0]['options'])
+            if entry['code']=='stale_native_fixture_refresh':
+                assert dispatch and opt['kind'] in ('fill_water','drain_water')
+                sent=single(audit,'dispatch-intent'); receipt=single(audit,'dispatch-receipt')
+                assert sent['request_id']==receipt['request_id'] and sent['identity']==scope
+                assert sent['operation']==receipt['operation'] in ('water.fill','water.drain')
+                assert sent['args']==receipt['request']['args'] and receipt['session_id']==scope['session_id']
+                assert receipt['status']=='rejected' and receipt['data']['error']=='stale_state'
+                assert not list(audit.glob('*-dispatch-effect.json'))
             if out.get('ticket_state') in ('consumed','not_latest','expired','no_active_ticket'):
                 entry['ticket_state']=out['ticket_state']
             not_executed.append(entry); timeline.append(entry)
@@ -363,6 +402,10 @@ def summarize(work):
             price=opt['price']; after=out['after']
             assert native['args']['expected_price']==after['price']==price
             assert snap['cash']==after['cash_before']
+            [receipt_item]=after['goods']
+            assert receipt_item['item_id']==native['args']['item_id'] and receipt_item['count']==1
+            assert opt['item_ref']=='i-'+hashlib.sha256(receipt_item['item_id'].encode()).hexdigest()[:12]
+            assert after['verified'] is True
             assert after['cash_after']==after['cash_before']+price*(1 if out['kind']=='sell_one' else -1)
             if snap.get('readiness',{}).get('counter_goods_complete') is False:
                 assert obscured_single_quote(snap)==out['kind'], 'no exact native single-item confirmation under occlusion'
@@ -375,6 +418,33 @@ def summarize(work):
                 purchase_costs[ref]=price
             else:
                 purchase_costs.pop(ref,None)
+                for r in wholesale_lots:
+                    if ref in r['remaining']:
+                        r['remaining'].remove(ref)
+                        r['received']+=price
+                modified.discard(ref)
+        if out['kind']=='buy_wholesale':
+            after=out['after']; price=opt['price']; refs={m['item_ref'] for m in opt['lot_members']}
+            assert len(refs)>=2 and len(refs)==len(opt['lot_members'])==len(after['goods'])
+            assert {g['item_ref'] for g in snap['counter'] if g['side']=='back' and not g['owned']}==refs
+            assert refs=={'i-'+hashlib.sha256(g['item_id'].encode()).hexdigest()[:12] for g in after['goods']}
+            assert all(g['count']==1 for g in after['goods']) and after['verified'] is True
+            assert snap['cash']==after['cash_before'] and after['cash_after']==snap['cash']-price
+            assert native['args']['expected_price']==price==after['price']
+            wholesale_lots.append({'paid':price,'remaining':refs,'received':0})
+        if out['kind']=='ack_morning_report':
+            assert snap['night_report_open'] and 2<=snap['day']<=days and out['after']['report_closed'] is True
+            assert out['after']['day']==snap['day'] and out['after']['cash']==snap['cash']
+        if out['kind'] in ('fill_water','drain_water'):
+            full=out['kind']=='fill_water'; fixture='faucet' if full else 'drain'; plumbing=receipt['data']
+            assert native['operation']==('water.fill' if full else 'water.drain')
+            assert plumbing.get('verified') is True and plumbing.get('fixture')==fixture
+            assert plumbing.get('item_id')==native['args']['item_id']
+            assert out['after']['volume_ml']==(opt['capacity_ml'] if full else 0)
+            entry['plumbing_source']=fixture
+        if out['kind'] in ('pour_water','purify_water','fill_water','drain_water'):
+            modified.update(r for r in (opt.get('item_ref'),opt.get('target_ref')) if r)
+            assert out['after']['cash']==snap['cash']
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
         if out['kind']=='dismiss_guest':
@@ -402,15 +472,31 @@ def summarize(work):
             assert snap['water_lab']['state']=='kit_open' and snap['water_lab']['kit_ref']==opt['item_ref']
             assert out['after']['strip_kit_open'] is False and out['after']['cash']==snap['cash']
             assert native['operation']=='action.execute' and native['args']['action_id'].startswith('window_close:')
+        if out['kind']=='finish_night':
+            entry['selected_services']=[s['service'] for s in snap.get('night',{}).get('services',[]) if s.get('selected') is True]
+            entry['cleanup_reported']=any('垃圾也已清理' in text for text in out['after']['night_report'])
+            ledger=None
+            for lfile in sorted(audit.glob('*-read-shop.ledger.json'),reverse=True):
+                d=read(lfile)['data']
+                if (d.get('available') is True and d.get('current_day')==out['after']['day'] and
+                    d.get('actual_cash')==out['after']['cash'] and d.get('cash_reconciled') is True):
+                    ledger=d
+                    break
+            assert ledger and ledger['unexplained_cash_delta']==0
+            [cycle]=[r for r in ledger['nightly_cycles'] if r['day']==snap['day']]
+            assert cycle['cash_before']==snap['cash'] and cycle['cash_after']==out['after']['cash']
+            entry['observed_nightly_cash_delta']=cycle['delta']
+            entry['native_cumulative_ledger']={k:ledger[k] for k in ('opening_cash','sales_income','purchases_cost',
+                'nightly_cycle_delta','rent_cost','actual_cash','unexplained_cash_delta')}
         if out['kind'] in ('close_shop','finish_night'):
             assert not snap['counter'] and snap['readiness']['counter_goods_complete']
         selected=next((i for i in snap.get('counter',[]) if i['item_ref']==opt.get('item_ref')), {})
         row={'action':out['kind'],'customer':customer.get('customer_name'),'visit_ref':customer.get('visit_ref')}
-        for key in ('item','item_ref','price'):
+        for key in ('item','item_ref','price','target_ref','lot_members','tested_grade','printed_grade'):
             if key in opt: row[key]=opt[key]
         if selected.get('water_appearance',{}).get('declared_label'):
             row['water_label']=selected['water_appearance']['declared_label']
-        row.update({k:v for k,v in out['after'].items() if k in ('cash','cash_before','cash_after','day','service','selected','night_total','night_report','unexplained_cash_delta')})
+        row.update({k:v for k,v in out['after'].items() if k in ('cash','cash_before','cash_after','day','service','selected','night_total','night_report','unexplained_cash_delta','ledger_totals','transferred_ml','volume_ml','durability_used','labelled_grade')})
         entry.update(row)
         entry.update({'native_operation':out['native_operation'],'native_receipt_id':out['receipt_id'],
                       'native_effect_verified':True})
@@ -448,9 +534,15 @@ def summarize(work):
     coverage={'verified_with_summary':sum('decision' in r for r in checked),'verified_total':len(checked),
               'issued_intents_with_linked_summary':sum('decision' in r for r in timeline),
               'issued_intents_total':len(all_intents)}
-    after_night=next((row for row in checked if row['action']=='finish_night'),None)
-    assert bool(after_night)==run['finished']
-    bought={row.get('item_ref') for row in checked if row['action']=='buy_one'}
+    nights=[row for row in checked if row['action']=='finish_night']
+    assert len(nights)<=days and [r['day'] for r in nights]==list(range(2,2+len(nights)))
+    assert (len(nights)==days)==run['finished']
+    report_days=[r['day'] for r in checked if r['action']=='ack_morning_report']
+    assert report_days==list(range(2,2+len(report_days)))
+    assert max(0,len(nights)-1)<=len(report_days)<=min(len(nights),days-1)
+    after_night=nights[-1] if nights else None
+    bought={row.get('item_ref') for row in checked if row['action']=='buy_one'} | {
+        m['item_ref'] for row in checked if row['action']=='buy_wholesale' for m in row['lot_members']}
     for ref,lot in supplier_lots.items():
         lot['bought']=ref in bought
     for row in timeline:
@@ -465,6 +557,7 @@ def summarize(work):
         row['fresh_strips_after']=None
         row['memory_seen_after_result_closed']=False
         row['memory_seen_after_kit_closed']=False
+        row['memory_seen_on_later_day']=False
         if not result_closed:
             continue
         for snap,step in observations.values():
@@ -477,6 +570,8 @@ def summarize(work):
             if not any(water_memory_matches(item,tool,target,sample) for item in seen):
                 continue
             row['memory_seen_after_result_closed']=True
+            if snap['day']>row['decision']['observed']['day']:
+                row['memory_seen_on_later_day']=True
             if kit_closed and step>=kit_closed['model_step'] and not lab.get('active'):
                 row['memory_seen_after_kit_closed']=True
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
@@ -487,11 +582,12 @@ def summarize(work):
                 'verified_single_trades':sum(r.get('single_trade_under_occlusion') is True for r in checked)},
             'strip_checks':{'verified_consumed':len(strip_evidence),
                 'memory_confirmed_after_result_close':sum(row['memory_seen_after_result_closed'] for _,_,_,row in strip_evidence),
-                'memory_confirmed_after_kit_close':sum(row['memory_seen_after_kit_closed'] for _,_,_,row in strip_evidence)},
+                'memory_confirmed_after_kit_close':sum(row['memory_seen_after_kit_closed'] for _,_,_,row in strip_evidence),
+                'memory_confirmed_on_later_day':sum(row['memory_seen_on_later_day'] for _,_,_,row in strip_evidence)},
             'cli_preview_actions_recovered':journal_recoveries,'cli_preview_omissions':run.get('previewOmissions',0),
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in journal_actions if r['status']!='verified')),
-            'night':after_night,'supplier_lots':list(supplier_lots.values()),'actions':checked,
+            'night':after_night,'nights':nights,'authorized_days':days,'supplier_lots':list(supplier_lots.values()),'actions':checked,
             'trade_account':trade_account(checked),
             'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
             'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors)}
@@ -524,7 +620,13 @@ def markdown(report):
     if strip:=report.get('strip_checks'):
         lines.extend([f"试纸原版确认用量：{strip['verified_consumed']}；"
                       f"关闭结果后核对同批历史：{strip['memory_confirmed_after_result_close']}；"
-                      f"关盒后仍核对到：{strip['memory_confirmed_after_kit_close']}。",''])
+                      f"关盒后仍核对到：{strip['memory_confirmed_after_kit_close']}；跨天仍核对到：{strip.get('memory_confirmed_on_later_day',0)}。",''])
+    if report.get('nights'):
+        lines.extend(['## 每晚核账',''])
+        for night in report['nights']:
+            lines.append(f"- 第 {night['day']-1} 天 → 第 {night['day']} 天：原版所选项目总额 {night.get('price','–')}，次晨现金 {night['cash']}，未解释差额 {night['unexplained_cash_delta']}；"
+                         f"次晨报告确认清理：{'是' if night.get('cleanup_reported') else '未确认'}。")
+        lines.append('')
     lines.extend(['## 卖水货品',''])
     for lot in report['supplier_lots']:
         lines.append(f"- {text(lot['item_ref'])} · {text(lot['item'])} · {text(lot['declared_label'])} · "
@@ -606,7 +708,8 @@ def main():
     if args.markdown:
         with args.markdown.open('x',encoding='utf-8') as f:
             f.write(markdown(out))
-    compact={k:v for k,v in out.items() if k not in ('actions','timeline','no_dispatch','guard_rejections','supplier_lots')}
+    compact={k:v for k,v in out.items() if k not in ('actions','timeline','no_dispatch','guard_rejections','supplier_lots','nights')}
+    compact['night_balances']=[{'day':r['day'],'cash':r['cash']} for r in out['nights']]
     print(json.dumps(compact,ensure_ascii=False,indent=2))
 
 

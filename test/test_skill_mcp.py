@@ -318,6 +318,52 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
 
 
+    def test_two_explicitly_authorized_days_only_final_night_freezes(self):
+        self.grant['day_limit']=2
+        (self.root/'skill-grant.json').write_text(json.dumps(self.grant),encoding='utf-8')
+        allowed={'name':'APIbridge-test-DSH-Skill-1234567890','days':2,'equipment_cap':0}
+        with patch.object(skill,'permit',return_value=allowed):
+            lease=self.claim()
+            night={NATIVE:{'public':{'kind':'finish_night'}}}
+            self.head.project.return_value=({'day':1},night)
+            token=self.ticket(lease)
+            self.head.project.side_effect=[({'day':1},night),({'day':2,'night_report_open':True},{})]
+            self.head.dispatch.return_value={'status':'verified','kind':'finish_night','receipt_id':'night1','after':{'day':2}}
+            first=self.act(lease,token,'finish_night:1')
+            self.assertEqual(first['next_observation']['snapshot']['day'],2)
+            self.assertFalse((self.root/'skill-finished.json').exists())
+            self.head.project.side_effect=None
+            self.head.project.return_value=({'day':2},night)
+            token=self.ticket(lease)
+            self.head.dispatch.return_value={'status':'verified','kind':'finish_night','receipt_id':'night2','after':{'day':3}}
+            self.assertEqual(self.act(lease,token,'finish_night:1')['next'],'stop')
+            self.assertEqual(skill.read(self.root/'skill-finished.json')['after']['day'],3)
+            self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
+
+    def test_operator_day_limit_is_bound_to_grant(self):
+        forged={'name':'APIbridge-test-DSH-Skill-1234567890','days':2,'equipment_cap':0}
+        with patch.object(skill,'permit',return_value=forged):
+            self.assertEqual(self.run.observe(activation_code=CODE)['code'],'native_observation_unavailable')
+        self.game.client.assert_not_called()
+
+
+class StartupGate(unittest.TestCase):
+    def test_wait_only_during_known_startup_and_rejects_existing_run(self):
+        client=Mock()
+        menu={'scene':'EmporiumMenu','mod_version':'0.17.8','developer_enabled':True}
+        client.heartbeat.side_effect=[RuntimeError(skill.MENU_STARTING[0]),menu]
+        with patch.object(skill,'sleep') as wait:
+            skill.await_idle_menu(client,45)
+            wait.assert_called_once()
+        client.call.assert_not_called()
+        for hb in (menu|{'ready':True},menu|{'load_dialog':{'open':True}},menu|{'native_dev_mode':True}):
+            client.heartbeat.side_effect=None
+            client.heartbeat.return_value=hb
+            with self.assertRaises(skill.Review):
+                skill.await_idle_menu(client,0)
+        client.call.assert_not_called()
+
+
 class StdioSkill(unittest.TestCase):
     def test_reference_only_stdio_exposes_only_expected_tools(self):
         def payload(result):
