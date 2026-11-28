@@ -15,6 +15,7 @@ const focus=modes.find(x=>!x.startsWith('--days='))
 const focusPrompts={
   '--focus-business-cycle':'本轮验收合理营业而非动作打卡。开业前查看开局商品、原料、可达设备、资金和展示引来的客户，尽量形成先回款再扩大进货的循环。有可用设备时自行考虑一小批原料分装净化、终检、正确贴标、陈列和出售；缺条件时用现成可售品，不盲买设备。开局原料有攻略线索，不为了知道同批已知信息浪费试纸。每轮需处理自然来的卖家和买家、清柜，核实原版账目和夜间清洁。',
 
+  '--focus-negotiation-quality':'本轮关注预算匹配与先验后买，仍以真实营业收益为准。开门前先盘点自有水和小规格空瓶，若已有能交付的水，优先陈列一件成品和供货牌以同时吸引自然水买家与卖水客；否则先评估少量便携加工能否做出可售水，不用原料代替成品引流，也不强占杂货展示位。本轮保留至少一个能当场分装的空瓶候选（若原本就有），不把所有空瓶先灌满。如买家当前预算或需求不适合整瓶，而自有较高档水能分出可交付的小规格，先记下原报价，关议价但不要送客，在同一次访次按原版可用入口操作，再核对小瓶实际原价和利润，是否成交由你决定。对自然卖家逐瓶看实价；按低一档就不值现价且检测确会改变取舍时，优先报价后、付钱前测该瓶。无条件不硬凑或重复用纸；可回款的食物和日用品照常考虑，收柜清洁后如实报告做到与未做到的部分。',
   '--focus-business-supplier':'这轮交叉验收供货与回款。开店前可同时比较一个真能交付的水产品与供货霓虹牌，分别影响哪组顾客；这是水龙头的独立档交叉验收：在有合适自有空瓶及原版入口时，实际用水龙头接满一批可周转的原料，具体选瓶、是否检测或加工由你判断。不倒掉已可卖的好水。逐瓶看自然卖水客的实价、有用水量和风险；一张试纸留给最可能改变决策的候选或确实准备出售的成品。若真有批发，比较整批成本和单件报价，不硬凑批发或盲买设备。仍应收柜、清洁、原版核账，没遇到机会如实报告。',
   '--focus-supplier':'本轮希望覆盖卖水供应：如开门前可展出原版水霓虹灯牌，请优先展出它来招揽卖水客；购买什么仍由你按现场实价和用途判断。',
   '--focus-retail':'本轮目标是验证回款：如有适合出售的开局库存，优先用商品展示吸引买家，而不是只展供货招牌；实际卖什么由你按买家的需求、可见质量和原版买方出价决定。对无明确销路的额外库存控制规模；有合理回款路径时也不要一律拒收。',
@@ -35,10 +36,6 @@ const base=['--expose-internals',cli,'--profile',profile]
 const py=(script,...args)=>spawnSync(python,['-I','-X','utf8',script,...args],{
   encoding:'utf8',windowsHide:true,timeout:90_000})
 mkdirSync(work,{recursive:true})
-const prepared=spawnSync(harness,[...base,'--from-default-profile','headless','--dump-config'],{
-  cwd:work,env,encoding:'utf8',windowsHide:true,timeout:30_000,maxBuffer:8*1024*1024})
-assert.equal(prepared.status,0,'DSH could not prepare an isolated profile')
-console.log(JSON.stringify({event:'prepared',work}))
 let child, cancelled=false, timeout
 function stop(){
   if(existsSync(join(control,'skill-grant.json'))){
@@ -49,7 +46,16 @@ function stop(){
 for(const signal of ['SIGINT','SIGTERM']) process.once(signal,()=>{ cancelled=true; stop(); child?.kill() })
 try {
   const ready=py(skillServer,'await-menu','--config',config)
-  if(ready.status!==0) throw new Error('No verified idle game main menu. Existing saves and dialogs were left unchanged.')
+  if(ready.status!==0) {
+    const code=ready.stderr?.trim()
+    const diagnostic=['active_or_stopped_game_session','main_menu_version_config_or_dialog_blocked',
+      'main_menu_not_observed_before_timeout'].includes(code)?code:'main_menu_check_failed'
+    throw new Error(`No verified idle game main menu (${diagnostic}). Existing saves and dialogs were left unchanged.`)
+  }
+  const prepared=spawnSync(harness,[...base,'--from-default-profile','headless','--dump-config'],{
+    cwd:work,env,encoding:'utf8',windowsHide:true,timeout:30_000,maxBuffer:8*1024*1024})
+  assert.equal(prepared.status,0,'DSH could not prepare an isolated profile')
+  console.log(JSON.stringify({event:'prepared',work}))
   const arm=py(skillServer,'arm-new','--config',config,'--game',game,'--root',control,'--confirm-named-test','--days',String(dayLimit))
   // Never write the arming stdout to a durable file or terminal.
   if(arm.status!==0){

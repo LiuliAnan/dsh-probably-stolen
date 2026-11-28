@@ -53,13 +53,13 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 ### 实机复测入口
 
-一条命令启动新的 DSH 普通会话和具名 QA 档。游戏未开时启动原版并只读等待主菜单；若已打开旧档或载档对话框，拒绝启动经营而不替用户退出（不改常用 DSH 配置、不加载旧档）：
+一条命令启动新的 DSH 普通会话和具名 QA 档。游戏未开时启动原版（检测到对应的 Steam 安装和已运行客户端时走正常 Steam 启动），并只读等待主菜单；若已打开旧档或载档对话框，拒绝启动经营而不替用户退出（不改常用 DSH 配置、不加载旧档）：
 
 ```powershell
 & 'D:/AI-Workspace/dsh-probably-stolen/scripts/start-native-skill.ps1' -ConfirmNamedTest -Days 2
 ```
 
-这是整套营业验收配置，省略 `-Days` 则只授权一天。脚本没有经营代理，不提供强制策略；成功启动后会话中的 DeepSeek 根据观察逐步操作。
+默认是整套营业验收配置，省略 `-Days` 则只授权一天。可加 `-Focus negotiation-quality` 定向观察自然顾客下的当客分装与付款前试纸；独立复盘只把同访次、同实例和原版明示预算连起来，不把关店后的实验或付款后终检冒充采购前验货。脚本没有经营代理，不提供强制策略；成功启动后会话中的 DeepSeek 根据观察逐步操作。
 
 只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 建议优先展出水霓虹灯牌、覆盖供货顾客；`--focus-retail` 建议用可出售的开局库存引流、验证销售回款。`--focus-display-notice` 专门复测营业中补陈列引发的原版说明与夜结；`--focus-counter-occlusion` 关注自然出现的多件供货与议价板遮挡。`--focus-water-strip` 验证开局候选的单次检测和同批记忆，`--focus-strip-supplier` 观察能否给自然卖水顾客的合适候选做一次测量。测试重点互斥，都不强制具体交易或生成顾客。
 

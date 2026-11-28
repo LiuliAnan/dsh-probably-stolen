@@ -42,6 +42,14 @@ class ProductionOptions:
             return result
         return {}
 
+    def detail_for_projection(self,args,details=None):
+        if details is None:
+            return self.native_detail(args)
+        key=(args['item_id'],args['item_token'])
+        if key not in details:
+            details[key]=self.native_detail(args)
+        return details[key]
+
     def native_target(self,args):
         try:
             evidence=self.read('items.targets',args)
@@ -102,23 +110,21 @@ class ProductionOptions:
         if not stock:
             return
         view=view or self.state('items')
-        details=details or {}
         rows=[i for i in view['data'] if i.get('count')==1 and i.get('observation',{}).get('token')]
         local=[i for i in rows if i.get('container_id')==stock]
         tools=[r for r in local if r.get('label') in (PURIFIER,LABELER)]
         fixtures=[r for r in rows if r.get('label') in FIXTURES]
         vessels=[]
         for item in local:
-            text=details.get(item['item_id'])
             # Only propose operations for native, visibly measured volumes; no conversion
             # from sprite fill bands or nominal bottle family size to an exact quantity.
             if not any(x in item['label'] for x in ('水','瓶','壶','桶','量筒')) or item['label'] in (PURIFIER,LABELER):
                 continue
-            detail=text if text is not None else self.native_detail(item_args(item))
+            detail=self.detail_for_projection(item_args(item),details)
             reading=optional_parse(volume,detail.get('text'))
             if reading:
                 vessels.append((item,reading,detail))
-        tool_readings={r['item_id']:optional_parse(durability,self.native_detail(item_args(r)).get('text'))
+        tool_readings={r['item_id']:optional_parse(durability,self.detail_for_projection(item_args(r),details).get('text'))
                        for r in tools if r['label']==PURIFIER}
         public['production']={'vessels':[{'item_ref':ref(r),'label':r['label'],'ml':v[0],'capacity_ml':v[1]} for r,v,_ in vessels],
             'tools':[{'item_ref':ref(r),'label':r['label'],'durability':tool_readings.get(r['item_id'])} for r in tools],

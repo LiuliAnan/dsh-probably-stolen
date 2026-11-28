@@ -198,6 +198,26 @@ class VisitProjection(unittest.TestCase):
         self.assertFalse(self.options('return_item'))
         self.assertFalse(self.options('dismiss_guest'))
 
+    def test_visible_budget_refusal_informs_same_visit_without_offering_invalid_sale(self):
+        self.stage.production_enabled=True
+        credit=lambda price:f'{price}<sprite name="c" tint=1 >'
+        self.goods[0].update(side='back',owned=True,item_ref='i-large',label='水罐',offer=None,
+                             refusal='顾客没有剩余的信用点可以花费了')
+        self.data.update(intent='SELLNBUY',primary={'available':True,'label':'出售1物品'},
+                         negotiation_texts=['水罐',credit(134),'顾客预算',credit(128),'总计',credit(134)])
+        old,_=self.stage.project()
+        self.assertEqual(old['negotiation']['customer_budget'],128)
+        self.assertEqual(old['negotiation']['budget_blocked_item']['item_ref'],'i-large')
+        self.assertFalse(old['negotiation']['budget_blocked_item']['executable'])
+        self.assertEqual([o['kind'] for o in old['options']],['close_trade'])
+        self.data['readiness']['counter_goods_complete']=False
+        self.assertNotIn('budget_blocked_item',self.stage.project()[0]['negotiation'])
+        self.data['readiness'].update(counter_goods_complete=True,negotiation_open=False)
+        new,_=self.stage.project()
+        self.assertEqual(new['customer']['visit_ref'],old['customer']['visit_ref'])
+        self.assertTrue(any(o['kind']=='stow_owned' and o['item_ref']==live.item_ref(self.goods[0])
+                            for o in new['options']))
+
     def test_specific_kit_close_can_rebind_version_but_not_owner_or_button(self):
         self.stage.water_lab_enabled=True
         self.data['readiness']['negotiation_open']=False

@@ -160,6 +160,18 @@ class SkillProtocol(unittest.TestCase):
         self.assertNotIn('next_observation',out)
         self.head.project.assert_called_once_with(preflight=True)
 
+    def test_working_capital_combines_direct_and_unrecovered_open_lots(self):
+        self.run.purchase_costs={'single':35}
+        self.run.wholesale_lots=[{'paid':154,'received':49,'remaining':{'first'}},
+                                 {'paid':20,'received':22,'remaining':{'second'}},
+                                 {'paid':45,'received':40,'remaining':set()}]
+        snap={}
+        self.run.attach_trade_facts(snap)
+        capital=snap['working_capital']
+        self.assertEqual(capital['cash_tied_in_verified_purchases'],35)
+        self.assertEqual(capital['combined_unrecovered_cash'],140)
+        self.assertEqual(len(capital['wholesale_lots_open']),2)
+
     def test_purchase_cost_follows_exact_item_and_never_overrides_model(self):
         ref='i-'+'a'*12; other='i-'+'b'*12
         def water(ref,price=None,owned=False):

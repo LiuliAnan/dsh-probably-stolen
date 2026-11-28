@@ -256,6 +256,8 @@ class SkillRun:
             outstanding=[r for r in self.wholesale_lots if r['remaining']]
             snapshot['working_capital']['wholesale_lots_open']=[{'paid_for_whole_lot':r['paid'],
                 'remaining_refs':sorted(r['remaining']),'cash_already_recovered':r['received']} for r in outstanding]
+            snapshot['working_capital']['combined_unrecovered_cash']=sum(self.purchase_costs.values())+sum(
+                max(0,r['paid']-r['received']) for r in outstanding)
         for item in snapshot.get('counter',[]):
             ref=item.get('item_ref')
             live=item.get('offer') if item.get('quote_state')=='native_single_quote' else None
@@ -520,14 +522,14 @@ def await_idle_menu(client,timeout):
                 raise
         else:
             if h.get('ready') or h.get('native_dev_mode') or h.get('stopped'):
-                raise Review('an active or stopped game session will not be changed')
+                raise Review('active_or_stopped_game_session')
             if h.get('scene')=='EmporiumMenu':
                 if (h.get('mod_version')!='0.17.8' or not h.get('developer_enabled') or
                     h.get('load_menu_open') or (h.get('load_dialog') or {}).get('open')):
-                    raise Review('requires idle candidate main menu, no load dialog')
+                    raise Review('main_menu_version_config_or_dialog_blocked')
                 return
         if monotonic()>=deadline:
-            raise Review('APIbridge idle main menu did not become available')
+            raise Review('main_menu_not_observed_before_timeout')
         sleep(.5)
 
 
@@ -550,7 +552,10 @@ def cli():
         print(stop(root)); return
     settings=Settings.load(args.config.resolve())
     if args.command=='await-menu':
-        await_idle_menu(Game(settings).client(),args.timeout)
+        try:
+            await_idle_menu(Game(settings).client(),args.timeout)
+        except Review as error:
+            parser.exit(2,str(error)+'\n')
         print('Original main menu verified without changing the game.'); return
     if args.command=='serve':
         make_server(settings,args.live_root.resolve() if args.live_root else None).run(transport='stdio'); return

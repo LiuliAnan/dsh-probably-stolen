@@ -22,6 +22,49 @@ class SkillReview(unittest.TestCase):
         self.assertEqual(out['sale_proceeds_with_unknown_cost'],50)
         self.assertIsNone(REPORT['trade_account'](events[:2])['realized_gross_before_other_costs'])
 
+    def test_negotiation_review_requires_exact_item_visit_and_native_budget(self):
+        def row(action, step, ref, **extra):
+            return {'action':action,'model_step':step,'item_ref':ref,'visit_ref':'v-first'} | extra
+        def quote(step, ref, *, owned, visit='v-first', evidence='active_panel_explicit_budget_text'):
+            return ({'customer':{'visit_ref':visit},'readiness':{'negotiation_open':True},
+                     'counter':[{'item_ref':ref,'owned':owned,'offer':167 if owned else 41,'quote_state':'native_single_quote'}],
+                     'negotiation':{'customer_budget':98,'budget_evidence':evidence}},step)
+        pour=row('pour_water',5,'i-jug',target_ref='i-bottle',target_was_empty=True,transferred_ml=750)
+        sale=row('sell_one',6,'i-bottle',price=58)
+        check=REPORT['negotiation_checks']
+        self.assertEqual(check([pour,sale],[quote(4,'i-jug',owned=True)])['over_budget_splits'],[
+            {'visit_ref':'v-first','source_ref':'i-jug','target_ref':'i-bottle','source_quote':167,
+             'budget_at_source_quote':98,'source_price_kind':'native_single_quote','transferred_ml':750,'target_sale':58}])
+        refused,step=quote(4,'i-jug',owned=True)
+        refused['readiness']['counter_goods_complete']=True
+        refused['counter'][0].update(label='水罐',side='back',count=1,offer=None,quote_state='single_quote_not_visible',
+                                    refusal='顾客没有剩余的信用点可以花费了')
+        refused['negotiation'].update(primary={'label':'出售1物品'},texts=['水罐','167<sprite name="c">',
+                                                                        '顾客预算','98<sprite name="c">','总计','167<sprite name="c">'])
+        self.assertEqual(check([pour,sale],[(refused,step)])['over_budget_splits'][0]['source_price_kind'],
+                         'native_refused_single_item_panel_total')
+        refused['readiness']['counter_goods_complete']=False
+        self.assertEqual(check([pour,sale],[(refused,step)])['over_budget_splits'],[])
+        for invalid in (quote(5,'i-jug',owned=True),quote(4,'i-other',owned=True),quote(4,'i-jug',owned=False),
+                        quote(4,'i-jug',owned=True,visit='v-other'),quote(4,'i-jug',owned=True,evidence='not_verified')):
+            self.assertEqual(check([pour,sale],[invalid])['over_budget_splits'],[])
+        self.assertEqual(check([pour | {'target_was_empty':False},sale],
+                               [quote(4,'i-jug',owned=True)])['over_budget_splits'],[])
+        for unlinked in ([sale | {'visit_ref':'v-other'}],[row('fill_water',6,'i-bottle'),sale],
+                         [sale | {'item_ref':'i-other'}]):
+            self.assertIsNone(check([pour,*unlinked],[quote(4,'i-jug',owned=True)])['over_budget_splits'][0]['target_sale'])
+        strip=row('test_water_strip',8,'i-supplier',strip_target_is_seller_goods=True,
+                  water_strip_sample={'tested':'幽灵水','purity_display':'97.29%'})
+        end=row('dismiss_guest',12,None)
+        match=check([strip,row('buy_one',10,'i-other'),end],[quote(7,'i-supplier',owned=False)])['seller_strips'][0]
+        self.assertEqual(match['quoted_before_strip'],41)
+        self.assertIsNone(match['later_purchase'])
+        self.assertTrue(match['visit_ended'])
+        batch=row('buy_wholesale',10,None,lot_members=[{'item_ref':'i-other'},{'item_ref':'i-supplier'}])
+        self.assertEqual(check([strip,batch,end],[])['seller_strips'][0]['later_purchase'],'buy_wholesale')
+        self.assertEqual(check([row('buy_one',6,'i-supplier'),strip | {'strip_target_is_seller_goods':False}],
+                               [quote(5,'i-supplier',owned=False)])['seller_strips'],[])
+
     def test_obscured_single_quote_in_review_requires_native_exact_count(self):
         check=REPORT['obscured_single_quote']
         ready={'counter_goods_complete':False,'negotiation_open':True}

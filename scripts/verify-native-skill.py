@@ -8,10 +8,12 @@ import hashlib
 import json
 from pathlib import Path
 import re
+from runpy import run_path
 
 
 REPO = Path(__file__).resolve().parents[1]
 PREFIX = 'mcp__pawnshop__'
+BUDGET_BLOCKED_ITEM=run_path(str(REPO/'bridge'/'trade_evidence.py'))['budget_blocked_item']
 
 
 def read(path):
@@ -181,6 +183,81 @@ def water_memory_matches(row, tool, target, sample):
             and all(evidence.get(k)==sample[k] for k in ('source','scan_sequence','tested','purity_display')))
 
 
+def negotiation_checks(actions, observations):
+    """Classify receipt-linked examples, not model claims about why it traded."""
+    seller_strips, buyer_splits = [], []
+    refusals, by_observation = {}, {}
+    for snap, step in observations:
+        negotiation=snap.get('negotiation',{})
+        counter=snap.get('counter',[])
+        ready=snap.get('readiness',{})
+        customer=snap['customer']
+        reported=negotiation.get('budget_blocked_item')
+        if not (ready.get('negotiation_open') and ready.get('counter_goods_complete') is True):
+            assert not reported, 'budget refusal was asserted from incomplete counter evidence'
+            continue
+        blocked=BUDGET_BLOCKED_ITEM(negotiation,counter)
+        if reported and len(counter)<25:
+            assert reported==blocked, 'budget refusal does not match original panel evidence'
+        if blocked and customer.get('visit_ref'):
+            # The same still-open panel can occur in several reads; report one instance of its evidence.
+            k=(customer['visit_ref'],blocked['item_ref'],blocked['displayed_total'],blocked['customer_budget'])
+            row={'visit_ref':customer['visit_ref'],**blocked}
+            first=refusals.setdefault(k,row | {'projection_verified':False})
+            first['projection_verified'] |= reported==blocked
+            by_observation[id(snap)]=blocked
+
+    def prior_quote(row, ref, *, owned):
+        for snap, step in reversed(observations):
+            if (step >= row['model_step'] or snap['customer'].get('visit_ref') != row['visit_ref']
+                    or not snap.get('readiness', {}).get('negotiation_open')):
+                continue
+            for item in snap.get('counter', []):
+                if (item.get('item_ref') == ref and item.get('owned') is owned
+                        and item.get('quote_state') == 'native_single_quote' and type(item.get('offer')) is int):
+                    return item['offer'], snap.get('negotiation', {}), 'native_single_quote'
+            blocked=by_observation.get(id(snap)) if owned else None
+            if blocked and blocked['item_ref']==ref:
+                return blocked['displayed_total'],snap['negotiation'],blocked['source']
+        return None, {}, None
+
+    for index, row in enumerate(actions):
+        visit, ref = row.get('visit_ref'), row.get('item_ref')
+        if not visit or not ref or row['action'] not in ('test_water_strip','pour_water'):
+            continue
+        same_visit = [later for later in actions[index + 1:] if later.get('visit_ref') == visit]
+        if row['action'] == 'test_water_strip':
+            if row.get('strip_target_is_seller_goods') is not True:
+                continue  # Do not count testing owned stock, even at the seller's counter.
+            price, _, _ = prior_quote(row, ref, owned=False)
+            purchase = next((later for later in same_visit if
+                (later['action'] == 'buy_one' and later.get('item_ref') == ref)
+                or (later['action'] == 'buy_wholesale' and any(m['item_ref']==ref for m in later['lot_members']))), None)
+            seller_strips.append({'visit_ref':visit,'item_ref':ref,'quoted_before_strip':price,
+                'tested':row['water_strip_sample']['tested'],'purity_display':row['water_strip_sample']['purity_display'],
+                'later_purchase':purchase['action'] if purchase else None,
+                'visit_ended':any(later['action'] == 'dismiss_guest' for later in same_visit)})
+        if row['action'] == 'pour_water' and row.get('target_was_empty') is True:
+            price, negotiation, source = prior_quote(row, ref, owned=True)
+            budget = negotiation.get('customer_budget')
+            if (type(budget) is not int or type(price) is not int or budget >= price or
+                    negotiation.get('budget_evidence') not in ('native_business_label','active_panel_explicit_budget_text')):
+                continue
+            target = row['target_ref']
+            sold = None
+            for later in same_visit:
+                if later['action'] == 'sell_one' and later.get('item_ref') == target:
+                    sold = later['price']
+                    break
+                if later['action'] in ('pour_water','purify_water','fill_water','drain_water') and target in (
+                        later.get('item_ref'),later.get('target_ref')):
+                    break  # Cannot attribute the later sale to this transfer alone.
+            buyer_splits.append({'visit_ref':visit,'source_ref':ref,'target_ref':target,'source_quote':price,
+                'budget_at_source_quote':budget,'source_price_kind':source,
+                'transferred_ml':row['transferred_ml'],'target_sale':sold})
+    return {'budget_refusals':list(refusals.values()),'seller_strips':seller_strips,'over_budget_splits':buyer_splits}
+
+
 def summarize(work):
     run = read(work/'result.json')
     control = work/'control'
@@ -255,6 +332,10 @@ def summarize(work):
             if wholesale_lots:
                 expected['wholesale_lots_open']=[{'paid_for_whole_lot':r['paid'],'remaining_refs':sorted(r['remaining']),
                     'cash_already_recovered':r['received']} for r in wholesale_lots if r['remaining']]
+            if 'combined_unrecovered_cash' in snap['working_capital']:
+                assert wholesale_lots
+                expected['combined_unrecovered_cash']=sum(purchase_costs.values())+sum(
+                    max(0,r['paid']-r['received']) for r in wholesale_lots if r['remaining'])
             assert snap['working_capital']==expected
         if embedded:
             embedded_observations+=1
@@ -445,6 +526,10 @@ def summarize(work):
         if out['kind'] in ('pour_water','purify_water','fill_water','drain_water'):
             modified.update(r for r in (opt.get('item_ref'),opt.get('target_ref')) if r)
             assert out['after']['cash']==snap['cash']
+        if out['kind']=='pour_water':
+            assert native['operation']=='items.use'
+            assert out['after']['transferred_ml']==opt['transferred_ml']
+            entry['target_was_empty']=opt['target_before_ml']==0
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
         if out['kind']=='dismiss_guest':
@@ -463,6 +548,8 @@ def summarize(work):
             entry['water_strip_sample']=sample
             entry['strips_used']=1
             entry['fresh_strips_before']=snap['water_lab']['fresh_strips']
+            entry['strip_target_is_seller_goods']=any(i.get('item_ref')==opt['item_ref'] and i.get('owned') is False
+                                                       for i in snap.get('counter',[]))
             strip_evidence.append((tool,target,sample,entry))
         if out['kind']=='close_strip_result':
             assert snap['water_lab']['state']=='strip_result' and snap['water_lab']['item_ref']==opt['item_ref']
@@ -588,6 +675,7 @@ def summarize(work):
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in journal_actions if r['status']!='verified')),
             'night':after_night,'nights':nights,'authorized_days':days,'supplier_lots':list(supplier_lots.values()),'actions':checked,
+            'negotiation_checks':negotiation_checks(checked,list(observations.values())),
             'trade_account':trade_account(checked),
             'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
             'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors)}
@@ -607,7 +695,8 @@ def markdown(report):
            '这里只记录模型主动填写的公开决策摘要；原版现场和回执单列，不代表赞同模型判断。',
            '标签／颜色不是试纸测量，估值不是报价；历史单价不是当前单价。','',
            f"采购支出：{account['paid_for_inventory']}；销售实收：{account['sales_received']}；"
-           f"未匹配到转售的采购占款：{account['cash_tied_in_purchases_not_resold']}。",
+           f"单件未匹配到转售的采购占款：{account['cash_tied_in_purchases_not_resold']}；"
+           f"仍有余货的整批尚未回款：{account['whole_lot_cash_not_yet_recovered']}。",
            ('无可配对的已实现转售毛利。' if account['realized_gross_before_other_costs'] is None else
             f"同件已实现买卖差额：{account['realized_gross_before_other_costs']}（未扣其他直接费用，不是净利润）。"),'',
            ]
@@ -621,6 +710,24 @@ def markdown(report):
         lines.extend([f"试纸原版确认用量：{strip['verified_consumed']}；"
                       f"关闭结果后核对同批历史：{strip['memory_confirmed_after_result_close']}；"
                       f"关盒后仍核对到：{strip['memory_confirmed_after_kit_close']}；跨天仍核对到：{strip.get('memory_confirmed_on_later_day',0)}。",''])
+    if checks:=report.get('negotiation_checks'):
+        lines.extend(['## 当客分装与付款前验货',''])
+        for r in checks['budget_refusals']:
+            lines.append(f"- {text(r['visit_ref'])}：原版拒绝 {text(r['item_ref'])} 的预算不符报价，"
+                         f"面板总计 {r['displayed_total']}，明示预算 {r['customer_budget']}；不是可成交价。")
+        if not checks['over_budget_splits']:
+            lines.append('- 未见「原件面板金额超过明示预算 → 同访次从该件分装至空瓶」的完整证据。')
+        for r in checks['over_budget_splits']:
+            lines.append(f"- {text(r['visit_ref'])}：原件 {text(r['source_ref'])} 面板金额 {r['source_quote']}（{'拒售时的总计' if r['source_price_kind']=='native_refused_single_item_panel_total' else '单件报价'}）、预算 {r['budget_at_source_quote']}；"
+                         f"向 {text(r['target_ref'])} 分装 {r['transferred_ml']} mL；同访次新瓶实收 {text(r['target_sale'])}。")
+        if not checks['seller_strips']:
+            lines.append('- 未见仍归卖家所有的柜台水样消耗原版试纸。')
+        for r in checks['seller_strips']:
+            outcome='后来买入' if r['later_purchase'] else '本访次未买' if r['visit_ended'] else '无后续成交回执'
+            lines.append(f"- {text(r['visit_ref'])} · {text(r['item_ref'])}：付款前仍为卖家货；"
+                         f"检测前所见原版单价 {text(r['quoted_before_strip'])}；"
+                         f"读数 {text(r['tested'])} {text(r['purity_display'])}；{outcome}。")
+        lines.append('')
     if report.get('nights'):
         lines.extend(['## 每晚核账',''])
         for night in report['nights']:

@@ -20,6 +20,7 @@ if __name__ == '__main__':
 from shopkeeper import arm, permit, read, scope_receipt, write
 from production_options import ProductionOptions
 from water_lab import WaterLab, STRIP_ACTIONS, is_water, strip_marked_used
+from trade_evidence import budget_blocked_item, credit_after as display_credit_after
 
 MODEL = read(Path(__file__).resolve().parents[1]/'reference'/'model-route.json')
 DISPLAY_NOTICE='当日营业开始后放入展示柜的物品，要到第二天才会生效。请在开店前布置好展示柜。'
@@ -73,13 +74,6 @@ def exact_rejected_fixture(audit,scope,option,error):
 
 def ledger_matches(ledger,cash):
     return ledger.get('available') is True and ledger.get('actual_cash')==cash and ledger.get('unexplained_cash_delta')==0
-
-
-def display_credit_after(values,label):
-    if values.count(label)!=1:
-        return None
-    following=values[values.index(label)+1:][:1]
-    return amount(following[0]) if following else None
 
 
 def nightly_price(night,cash):
@@ -244,6 +238,8 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
                 public['negotiation']['staged_quote_scope']='current_panel_only'
             if t.get('wholesale',{}).get('available'):
                 public['negotiation']['wholesale_adapter_available']=self.production_enabled
+                if self.production_enabled:
+                    public['negotiation']['wholesale_scope']='all_unowned_goods_in_this_visit_not_a_subset'
         actions=self.state('actions')
         clicks=[x for x in actions['data'] if x.get('input')=='click']
         def click(kind,label,row,proof,extra=None,*,rebind=False):
@@ -351,12 +347,19 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
                 if row and total is not None:
                     click('finish_night','支付所有已选项目并结束营业',row,report_after,{'price':total})
         public['counter']=[self.describe_item(g,enrich=not preflight) for g in goods[:25]]
+        if self.production_enabled and r['negotiation_open'] and safe and intent in ('BUY','SELLNBUY'):
+            # Bind against all staged instances, not the public counter preview (which is capped).
+            blocked=budget_blocked_item(public['negotiation'],[self.describe_item(g,enrich=False) for g in goods])
+            if blocked:
+                public['negotiation']['budget_blocked_item']=blocked
         if (store in (1,2) and not r['negotiation_open'] and r['can_arrange'] and safe
             and not blocking and (not cust or (arrived and greeted))):
-            self.inventory_options(public,add,t,store,cust,goods,preflight)
+            # Share native reads only inside this projection (never with the act preflight or effect proof).
+            details={}
+            items=self.inventory_options(public,add,t,store,cust,goods,preflight,details=details)
             if self.production_enabled and self.preflight_kind in (None,'fill_water','drain_water',
                     'purify_water','pour_water','open_label_panel'):
-                self.production_options(public,add,t,cash,item_ref)
+                self.production_options(public,add,t,cash,item_ref,view=items,details=details)
         if night.get('available') or blocking:
             return
         staged=[g for g in goods if g['side']=='back']
@@ -394,7 +397,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
                         if x['customer_id']==cust and any(v['item_id']==iid and v['side']==side for v in x['goods']):
                             return {'side':side,'item_id':iid}
                     add('return_item' if back else 'stage_for_wholesale' if for_lot else 'stage_for_quote',
-                        ('退回：' if back else '加入整批暂存（不付款）：' if for_lot else '摆一件到后柜，再打开议价查单价：')+label,
+                        ('退回：' if back else '暂存整批成员（原版批发不支持自选子集，不付款）：' if for_lot else '摆一件到后柜，再打开议价查单价：')+label,
                         'trade.stage',{'customer_id':cust,'side':side,**item},moved,detail)
             if (cust and store==1 and arrived and greeted and r['negotiation_open'] and len(staged)==1
                     and g['side']=='back' and primary.get('available') is True and isinstance(g.get('owned'),bool)):
@@ -426,7 +429,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
                 'lot_members':[{'item_ref':item_ref(g),'item':g['label']} for g in members]},binding_goods=ids)
 
 
-    def describe_item(self,item,*,enrich=True):
+    def describe_item(self,item,*,enrich=True,details=None):
         fields=('label','side','owned','offer','count','location','refusal')
         public={k:item[k] for k in fields if k in item}
         public['item_ref']=item_ref(item)
@@ -437,12 +440,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
         if enrich and (item.get('side') in ('front','back') or is_water(item.get('label'))):
             iid,token=item.get('item_id'),item.get('item_token') or item.get('observation',{}).get('token')
             if iid and token:
-                try:
-                    detail=self.read('items.detail',{'item_id':iid,'item_token':token})
-                except Review as error:
-                    if str(error)!='cannot_read:items.detail':
-                        raise
-                    detail={}
+                detail=self.detail_for_projection({'item_id':iid,'item_token':token},details)
                 if not detail:
                     return {**public,'water_appearance':{'available':False,'reason':'native_detail_unavailable'},
                             'water_memory':{'available':False,'reason':'native_detail_unavailable'}}
@@ -454,20 +452,20 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
                     public['visible_tooltip']=detail.get('text','')[:420]
         return public
 
-    def inventory_options(self,public,add,t,store,cust,goods,preflight):
+    def inventory_options(self,public,add,t,store,cust,goods,preflight,*,details=None):
         stock=t.get('containers',{}).get('stock')
         back=t.get('containers',{}).get('back')
         display=self.read('showcase.inspect')
         if self.production_enabled:
             public['showcase']={k:display[k] for k in ('open','customer_information','native_sales_model') if k in display}
         shelf=display.get('container_id') if (display.get('container') or {}).get('content_complete') is True else None
-        items=self.state('items')['data']
-        inventory=[i for i in items if i.get('container_id') and i['container_id'] in (stock,shelf)][:32]
+        items=self.state('items')
+        inventory=[i for i in items['data'] if i.get('container_id') and i['container_id'] in (stock,shelf)][:32]
         public['inventory']=[]
         for item in inventory:
             iid,token=item['item_id'],item.get('observation',{}).get('token')
             cid,label=item['container_id'],item['label']
-            listed=self.describe_item(item,enrich=not preflight)
+            listed=self.describe_item(item,enrich=not preflight,details=details)
             public['inventory'].append(listed)
             if not token or item['count']!=1:
                 continue
@@ -491,6 +489,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions):
                         return {'destination':'showcase','item_id':iid}
                 add('display_item','放到展示柜：'+label,'showcase.move',
                     {'action':'stock','item_id':iid,'item_token':token,'count':1,'container_id':shelf},stocked,{'item':label,'item_ref':item_ref(item)})
+        return items
 
 
 def session(root,settings,game,request):

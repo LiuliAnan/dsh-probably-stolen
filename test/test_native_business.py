@@ -7,6 +7,7 @@ from unittest.mock import Mock
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
 from model_actions import ModelShift, item_ref, exact_rejected_fixture, write, Review, display_credit_after
 from production_options import ProductionOptions, PURIFIER
+from trade_evidence import budget_blocked_item, BUDGET_REFUSAL
 
 
 def row(iid,label,container='stock'):
@@ -41,6 +42,22 @@ class Workbench(unittest.TestCase):
         self.assertEqual(verify()['transferred_ml'],450)
         self.bench.trade.return_value={'cash':99}
         self.assertFalse(verify())
+
+    def test_projection_reuses_only_same_exact_item_token_and_never_effect_proof(self):
+        detail=self.bench.native_detail=Mock(side_effect=self.bench.native_detail)
+        cache={}
+        args={'item_id':'raw','item_token':'tok-raw'}
+        self.bench.detail_for_projection(args,cache)
+        add=Mock()
+        self.bench.production_options({},add,{'containers':{'stock':'stock'}},100,item_ref,view=self.items,details=cache)
+        detail.assert_any_call(args)
+        self.assertEqual([c.args[0] for c in detail.call_args_list].count(args),1)
+        next(c.args[4] for c in add.call_args_list if c.args[0]=='pour_water')()
+        detail.assert_any_call({'item_id':'raw'})  # effect proof queries current state, not snapshot detail
+        self.bench.detail_for_projection(args | {'item_token':'new-token'},cache)
+        detail.assert_any_call(args | {'item_token':'new-token'})
+        self.bench.detail_for_projection(args,{})
+        self.assertEqual([c.args[0] for c in detail.call_args_list].count(args),2)
 
     def test_durability_is_not_a_verified_grade(self):
         self.project()
@@ -98,6 +115,23 @@ class BudgetEvidence(unittest.TestCase):
         self.assertIsNone(display_credit_after(['你的资金',money], '顾客预算'))
         self.assertIsNone(display_credit_after(['顾客预算','98%'], '顾客预算'))
         self.assertIsNone(display_credit_after(['顾客预算',money,'顾客预算',money], '顾客预算'))
+
+
+    def test_refusal_panel_total_is_not_an_executable_offer(self):
+        neg={'texts':['水罐','167<sprite name="c" tint=1 >','顾客预算','98<sprite name="c" tint=1 >',
+                      '总计','167<sprite name="c" tint=1 >'],
+             'customer_budget':98,'budget_evidence':'active_panel_explicit_budget_text',
+             'primary':{'label':'出售1物品'}}
+        good={'item_ref':'i-jug','label':'水罐','owned':True,'count':1,'side':'back','offer':None,
+              'refusal':BUDGET_REFUSAL}
+        self.assertEqual(budget_blocked_item(neg,[good]),{'item_ref':'i-jug','displayed_total':167,
+            'customer_budget':98,'source':'native_refused_single_item_panel_total','executable':False})
+        for invalid in (neg | {'customer_budget':None},neg | {'customer_budget':167},
+                        neg | {'texts':neg['texts'] + ['总计']},neg | {'primary':{'label':'出售2物品'}}):
+            self.assertIsNone(budget_blocked_item(invalid,[good]))
+        for invalid in ([good | {'offer':98}],[good | {'refusal':'不想要这个物品'}],[good,good],
+                        [good | {'label':'另一只水罐'}],[good | {'owned':False}]):
+            self.assertIsNone(budget_blocked_item(neg,invalid))
 
 
 class VisitProduction(unittest.TestCase):
