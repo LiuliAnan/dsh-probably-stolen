@@ -115,6 +115,36 @@ class ClosingProjection(unittest.TestCase):
         self.assertEqual(settle['after']['cash'],68)
         self.assertEqual(settle['after']['unexplained_cash_delta'],0)
 
+    def test_open_night_survives_global_version_changes_but_never_substitutes_controls(self):
+        control={'id':'bedroll:42','label':'睡觉：打开每日结算','input':'click'}
+        self.trade['primary']={'available':False}
+        version=1
+        self.stage.read.side_effect=lambda name: {'night_services':{'available':False}} if name=='business.inspect' else {}
+        self.stage.state.side_effect=lambda resource,_light=False:{'state_version':version,'data':
+            {'day_counter':1} if resource=='run' else [dict(control)]}
+        def opened():
+            return next((key,row) for key,row in self.stage.project()[1].items() if row['public']['kind']=='open_night')
+        before,_=opened()
+        version=2
+        after,option=opened()
+        self.assertEqual(before,after)
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder); self.stage.root=path; self.stage.audit=SimpleNamespace(path=path)
+            def invoked(op,args,proof):
+                self.assertEqual(args,{'action_id':'bedroll:42','expected_state_version':3})
+                live.write(path/'00001-dispatch-receipt.json',{'operation':op,'status':'invoked',
+                    'request':{'args':args},'request_id':'test-night'})
+                return {}
+            self.stage.change=Mock(side_effect=invoked)
+            version=3
+            self.assertEqual(self.stage.dispatch(option)['kind'],'open_night')
+            self.stage.change.assert_called_once()
+            self.stage.change.reset_mock()
+            control['id']='bedroll:43'
+            self.assertNotEqual(before,opened()[0])
+            self.assertEqual('option_changed_refresh',self.stage.dispatch(option)['code'])
+            self.stage.change.assert_not_called()
+
     def test_counter_goods_preclude_night_payment(self):
         self.trade['goods']=[{'item_id':'paper','item_token':'paper@1','side':'front','owned':True,'label':'报纸','count':1}]
         self.stage.describe_item=Mock(return_value={'label':'报纸'})
@@ -217,6 +247,14 @@ class VisitProjection(unittest.TestCase):
         self.assertEqual(new['customer']['visit_ref'],old['customer']['visit_ref'])
         self.assertTrue(any(o['kind']=='stow_owned' and o['item_ref']==live.item_ref(self.goods[0])
                             for o in new['options']))
+
+    def test_pending_original_dialogue_does_not_offer_stale_close_trade(self):
+        self.data['readiness']['dialogue_flow_pending']=True
+        snapshot,_=self.stage.project()
+        self.assertNotIn('close_trade',{o['kind'] for o in snapshot['options']})
+        self.data['readiness']['dialogue_flow_pending']=False
+        snapshot,_=self.stage.project()
+        self.assertIn('close_trade',{o['kind'] for o in snapshot['options']})
 
     def test_specific_kit_close_can_rebind_version_but_not_owner_or_button(self):
         self.stage.water_lab_enabled=True

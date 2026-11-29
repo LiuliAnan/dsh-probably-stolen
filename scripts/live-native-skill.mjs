@@ -13,6 +13,10 @@ const dayMode=modes.find(x=>x.startsWith('--days='))
 const dayLimit=dayMode?Number(dayMode.slice(7)):1
 const focus=modes.find(x=>!x.startsWith('--days='))
 const focusPrompts={
+  '--focus-merchant':'本轮实机验收图鉴查价、进货验真和批发。先查看自有工具和已解锁按钮。若自然来客出售有可能周转的杂货，主动用 lookup(scope="prices") 查这件物品，再区分图鉴基础值与单件实价。对有明确买入可能的香烟，若有放大镜和原版动作，付款前验这件；只在确凿同件证据和原版按钮都有时对质，并复查新标签和报价。否则如有合适交易且已解锁普通折扣，可考虑小幅议价并复核反馈；不冒险凑动作、不给未验品按正品溢价。对有批发价值的货，核整批相对单件或少量优选多付多少、付款后现金和余货回款机会；若买下整批，次日评估用可准入的余货占商品橱窗或等合适买家。优先用同件真实成交核回款，而不是只追求上架。没遇到工具、来客或合适货如实记录。保留原版现金、顾客、商品来源，不注入测试货，不操作其它存档。',
+  '--focus-raw-water':'本次验收幽灵水和低质水的实际营业机会。开门前若有原版入口，考虑同时用水成品引买家、水灯牌招卖家。来客到柜后交谈，明确买/卖、可见货和明示预算。自然卖家有幽灵水或铁锈水时，优先单件询一个价钱能影响选择的候选；比较真实进价、瓶型与已有原料/耐久、可能回款路径，自主决定是否买。若真的值得买，尽可能把这件货在授权内加工或转卖，使用原版独立核验，不靠预置货或强买。如果没有这样的候选，照常用自有原水做有实际销路的一小批。不要以加工、标签或估值冒充实收。仍要收柜、清洁、夜结。',
+  '--focus-turnover':'本轮验收早期资金周转，商品招买家与灯牌找货源分别计划。来混合卖家时优先给有机会周转的一件食品或日用品询单价；有合理销路才小额试单，不因眼前无买家就一律拒收。付过钱还没卖的试单，次日开门前比较它和水争同一买家名额；选杂货时先布置能让它占位，选水时给杂货安排真实的备选回款窗口，不能把并排上架算已安排。预览不可见只按规则推断；开店后不再改当天来客。来卖水的逐瓶按本件原版单价及用途筛选；只用试纸解决能改变成交的读数。没遇到机会不硬凑，不预置顾客，不动非测试档。',
+  '--focus-rag':'本轮还要验证原版现场能否查到资料。遇到第一个确实影响当前选择、但不知道资料 ID 的问题时，用 lookup 的 kind=semantic 以自然语言主动查询一次。结果不相关才换混合查询或查精确接口；只在实际采用时填入 decision.sources。不为验收制造顾客、交易或浪费耗材；以原版实况和正常夜结为准。',
   '--focus-network-entry':'本轮验收经营准备中的电话/人脉。优先用现有原版入口验证能否打开店内电话、查看已知联系人和可达的人脉报价；有需要才读自有王尔德名片。遇到原版限制就停止尝试，照常经营。入手何种能兑现的水商补货/供电由你依据当天现金、前置和租金储备选择，不为了验按钮买无用服务；没有合适项目就退出。已开的人脉页和电话在开店前关好。不得为触发测试预设顾客、加钱或更换存档，仍要空柜关店和晨报核账。',
   '--focus-infrastructure':'本轮验收设备对水商的实际用途。先用 lookup 查水瓶打印、充电及净水。先做开局打印小批次，不先开没有业务需求的电话和档案箱；若有原版水瓶打印机及电量，结合销路补一个合适规格，核对新瓶和实际耗电后取回；有已经确认不值得零售的原水时，可在值得回收容器的情况下排水再装可用原料（不倒好水，不浪费试纸）。选货、加工、盈亏取舍仍由你决定。如自然遇到退休水商，先比较原版台式机单件实价和打印机里可取回的那节余电；有资金、原水和今晚可用电时，可在关店前准备一次正常夜净化。授权最后一晚不等于续局资产没价值。扫描仪等只在自然出现且合理时入手，不能用开发准备。先确定买家真正收水再动耗材。每晚正常收柜、清洁并核账，没出现机会如实说明。',
   '--focus-business-cycle':'本轮验收合理营业而非动作打卡。开业前查看开局商品、原料、可达设备、资金和展示引来的客户，尽量形成先回款再扩大进货的循环。有可用设备时自行考虑一小批原料分装净化、终检、正确贴标、陈列和出售；缺条件时用现成可售品，不盲买设备。开局原料有攻略线索，不为了知道同批已知信息浪费试纸。每轮需处理自然来的卖家和买家、清柜，核实原版账目和夜间清洁。',
@@ -78,7 +82,7 @@ try {
     'tool-subagent','tool-subagent-control','tool-subagent-fork','tool-agent-team','tool-plugin-manager',
     'tool-workflow','tool-web','tool-jobs','tool-goal','tool-todo','mcp-resources']) patch.push({id,disabled:true})
   writeFileSync(overlay,JSON.stringify(patch,null,2))
-  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天至第 ${dayLimit} 天（含），授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整授权营业期，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金。${dayLimit>1?'中途各晚核账后，只用当前可用的 ack_morning_report 进入下一天；':''}授权最后一晚停在次晨报告。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? focusPrompts[focus] : ''}`
+  const task=`/pawnshop 我明确授权在这个全新独立水商测试档（槽位 ${slot}）经营第 1 天至第 ${dayLimit} 天（含），授权码 ${code}。只用水商 MCP，不可调用其他执行工具。请尽量自己经营完整授权营业期，不要只说计划。逐客看货和实价，特别核对卖水客户的每瓶水、合适杂货周转、顾客离开前清柜，关店核对清洁价和可用现金。${dayLimit>1?'中途各晚核账后，只用当前可用的 ack_morning_report 进入下一天；':''}授权最后一晚停在次晨报告。若游戏动作回执未知，立即停并说明可见状态，不许重复。每次 act 提交简短公开决策摘要；回执若已附带新观察，直接用它做下一步，不另读或用旧编号；退货或送客时逐件记录有价值但未选的商品及原因。不要复述授权码、租约或内部思维。${focus ? '验收重点只说明遇到机会时多核验哪一环，不替代正常经营。准备开门时，分别决定如何招买家回款与如何找卖家供货；如果有可交付的商品或低成本可以准备一件，不要只挂供货灯牌就开门。' + focusPrompts[focus] : ''}`
   child=spawn(harness,[...base,'--patch',overlay,'--json','--permission-mode','read-only','--approval-policy','never','-'],
     {cwd:work,env,windowsHide:true,stdio:['pipe','pipe','pipe']})
   child.stdin.on('error',()=>{})
@@ -131,7 +135,8 @@ try {
   const checked=py(join(repo,'scripts','verify-native-skill.py'),work,'--summary',report.summary,'--markdown',report.markdown)
   if(checked.status===0) console.log(JSON.stringify({event:'public_review_exported',...report}))
   else console.error('Public review could not be independently verified; keep the stopped QA save for inspection.')
-  if(result.code!==0||(!result.finished&&!result.ending)||result.pending||result.otherTools||telemetryError||checked.status!==0) process.exitCode=1
+  const verifiedClip=telemetryError==='native_skill_journal_clipped_action' && checked.status===0
+  if(result.code!==0||(!result.finished&&!result.ending)||result.pending||result.otherTools||(telemetryError&&!verifiedClip)||checked.status!==0) process.exitCode=1
 } finally {
   clearTimeout(timeout)
   stop()

@@ -64,7 +64,11 @@ export function collectTelemetry(journal,sessionId){
     if(tool===names.observe) observations++
     if(tool!==names.act) continue
     if(m.isError){actions.push({status:'tool_error'}); continue}
-    const out=parse(m.content?.[0]?.text), row=actionProjection(out)
+    const text=m.content?.[0]?.text
+    if(typeof text==='string' && text.startsWith('{\n') && text.includes('\n\n[...]\n\n') &&
+       /\n\n\(Omitted [1-9][0-9]{0,7} bytes\. Full formatted result stored at: [^\r\n]+\. Use read with offset[^\r\n]+ or grep this path to search within it\.\)$/.test(text))
+      throw new Error('native_skill_journal_clipped_action') // independent verifier must reconcile; do not read the embedded path
+    const out=parse(text), row=actionProjection(out)
     if(!row) throw new Error('native_skill_journal_unrecognized_action_result')
     actions.push(row)
     if(out.next_observation?.status==='observed') followUpObservations++

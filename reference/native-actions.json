@@ -1,0 +1,392 @@
+{
+  "start_audit": {
+    "bridge": "shop.ledger.start",
+    "effect": "建立本轮原版收支基线，不改现金。",
+    "limit": "开业经营前建立一次；不能用它重置差额或把历史流水补回来。",
+    "verification": "cash_reconciled 与当日、原版现金一致。"
+  },
+  "open_shop": {
+    "bridge": "shop.control",
+    "effect": "开始当天营业，让开店前的陈列与灯牌参与引流。",
+    "limit": "先盘货；确认晨报不等于已开店，上架也不等于已出售。",
+    "verification": "店铺变为营业中。"
+  },
+  "call_guest": {
+    "bridge": "shop.control",
+    "effect": "呼叫下一位顾客；不代表原版已到柜或已报价。",
+    "limit": "仅让顾客开始到店，不代表已到柜、已问候或已报价。",
+    "verification": "识别新 visit_ref，再观察到柜状态与对话。"
+  },
+  "greet": {
+    "bridge": "shop.control",
+    "effect": "与到柜顾客问候或打开原版议价；可把已摆到后柜的货变成当前询价候选。",
+    "limit": "看问候、对话进度和当前候选；不付款，也不会替你成交。",
+    "verification": "本客面板就绪；quote_state 为 native_single_quote 时，数字 offer 才是当前单价。"
+  },
+  "answer_dialogue": {
+    "bridge": "action.execute",
+    "effect": "选择原版已显示的一条对话回答，可影响本客需求或后续流程。",
+    "limit": "先读标签；普通回答不是确认付款，专门房东选项另列。",
+    "verification": "观察当前面板/对话进展及本客仍否在场。"
+  },
+  "advance_dialogue": {
+    "bridge": "action.execute",
+    "effect": "推进一段原版对白，让请求、议价或选项随后显示。",
+    "limit": "不等于切换来客；若原版尚在过渡，等就绪不要连点。",
+    "verification": "当前对白消失或原版控制进入下一步。"
+  },
+  "close_trade": {
+    "bridge": "shop.control",
+    "effect": "关议价面板但保留当前顾客，让你换货、退货、验货或调整自有水。",
+    "limit": "不会收柜、送客或成交；面板已关不要重复。",
+    "verification": "同一 visit_ref，议价关闭，再看 staging_gate。"
+  },
+  "dismiss_guest": {
+    "bridge": "shop.control",
+    "effect": "结束这位顾客的接待，原版可能自动引入下一位。",
+    "limit": "逐件看过货/需求，收己方货退卖家暂存；此动作不是“下一页”或清柜工具。",
+    "verification": "旧访次结束；若有新访次则重新判断需求。"
+  },
+  "close_shop": {
+    "bridge": "shop.control",
+    "effect": "结束白天营业，进入可选夜间服务的阶段；不开支、不跨天。",
+    "limit": "不支付、不清扫、不跨天。先收柜，确认是否仍有可处理顾客。",
+    "verification": "店铺关闭，核对白天柜台及待用的夜间入口。"
+  },
+  "ack_morning_report": {
+    "bridge": "action.execute",
+    "effect": "确认次晨报告，回到白天可操作界面。",
+    "limit": "不自动开店；仅授权期内还有下一营业日可继续。",
+    "verification": "报告关闭、当前日期不变，再盘货。"
+  },
+  "ack_display_notice": {
+    "bridge": "action.execute",
+    "effect": "确认“营业中陈列次日生效”的提示，解除当前弹窗。",
+    "limit": "不是通用确认，也不会让陈列提前生效或结束营业。",
+    "verification": "特定展示提示关闭，回到原店铺状态。"
+  },
+  "open_night": {
+    "bridge": "action.execute",
+    "effect": "打开夜间服务清单，查看项目、选中状态和费用。",
+    "limit": "只打开菜单，不是付款、清洁或设备有电的证据。",
+    "verification": "原版菜单与可选项目可读。"
+  },
+  "toggle_night": {
+    "bridge": "action.execute",
+    "effect": "切换一项夜间服务，如清洁、电力或保险。",
+    "limit": "是反转当前选择，不是无条件开启；核对总额、保险是否重复及供电条件。",
+    "verification": "本项目选中状态改变；现金尚未支付。"
+  },
+  "finish_night": {
+    "bridge": "action.execute",
+    "effect": "按原版结算选中服务并正常过夜，可能发生夜间生产与自动售水。",
+    "limit": "不能把付款等同清洁/设备生产，不能用来跳过柜台整理。",
+    "verification": "次晨原版报告、现金、账本和同设备前后变化；授权末夜停在晨报。"
+  },
+  "stow_owned": {
+    "bridge": "items.move",
+    "effect": "把柜台上自己的商品收入库存，腾后柜并避免留杂物。",
+    "limit": "仅己方货；不会退还顾客货、出售或提供夜间清洁。",
+    "verification": "同一实例移入己方库存、离开柜台。"
+  },
+  "return_item": {
+    "bridge": "trade.stage",
+    "effect": "把未购买的卖家暂存货由后柜退到顾客前柜。",
+    "limit": "先关议价；不退现金，也不等于送客。",
+    "verification": "同一访次、同一 item_ref 回到前柜。"
+  },
+  "stage_for_quote": {
+    "bridge": "trade.stage",
+    "effect": "把卖家的一件货单独摆到后柜，为本件原版报价做准备。",
+    "limit": "不改所有权、不付款；等议价面板出现再读本件报价。",
+    "verification": "该件位于后柜；议价就绪后核 quote_state == native_single_quote 和数字 offer。"
+  },
+  "stage_for_wholesale": {
+    "bridge": "trade.stage",
+    "effect": "把另一件卖家货添到后柜暂存，供原版整批模式报价。",
+    "limit": "只是搬货，不是买入；原版不支持自行拼一个子集当整批。",
+    "verification": "盘点前后柜全体成员，看原版整批价及 buy_wholesale 是否出现。"
+  },
+  "present_for_sale": {
+    "bridge": "items.move",
+    "effect": "把一件己方货移到后柜，供当前买家询价。",
+    "limit": "不是上展示柜，也不是销售；前一件占后柜时先处理。",
+    "verification": "同件在后柜，等当前原版报价或拒售原因。"
+  },
+  "buy_one": {
+    "bridge": "trade.buy",
+    "effect": "按当前本件的原版单价从顾客处买入。",
+    "limit": "必须是此实例、此访次当前价；整批、估值、另一瓶报价都不能代替。",
+    "verification": "同件转归自有，现金和账本核实实扣。"
+  },
+  "sell_one": {
+    "bridge": "trade.sell",
+    "effect": "按当前买方对本件的报价出售己方货。",
+    "limit": "先核需求、预算和毛差证据；显示总价或预算不是成交价。",
+    "verification": "同件离开己方，现金和账本核实实收。"
+  },
+  "buy_wholesale": {
+    "bridge": "trade.wholesale",
+    "effect": "按总价一次买下原版认定的整批卖家商品。",
+    "limit": "对照 lot_members 与总价；不能当自选件组合或虚构每件成本。",
+    "verification": "全批成员归属、同一笔实扣与整批回款分别核对。"
+  },
+  "display_item": {
+    "bridge": "showcase.move",
+    "effect": "把自有商品或霓虹灯牌上展示柜；前者招买家，后者招供货。",
+    "limit": "开店后影响下一天；展示价值与成交价不是一回事。原版准入或当前容量明确不足时，该库存仍可见，但没有上架选项。",
+    "verification": "同实例在展示柜；看原版来客预览，不把它当成交。"
+  },
+  "unstock": {
+    "bridge": "items.move",
+    "effect": "撤下展示柜里的自有货回库存，腾陈列位或留作加工。",
+    "limit": "不同于移到后柜报价；撤展不等于成交。",
+    "verification": "同件已回库存。"
+  },
+  "open_strip_kit": {
+    "bridge": "storage.open",
+    "effect": "开启自有试纸盒，查看/动用真实未用试纸。",
+    "limit": "开盒不耗纸；没看到数量先查盒，不当已用完。",
+    "verification": "盒面板与可用纸读数出现。"
+  },
+  "test_water_strip": {
+    "bridge": "items.use",
+    "effect": "消耗一张新试纸，对指定的当前水样取得原版水质读数。",
+    "limit": "按候选先看报价、销路、可信旧样本；不要逐瓶体检。标签与外观不是测量。",
+    "verification": "同一水样的检测结果、试纸消耗及随后同批记录。"
+  },
+  "close_strip_result": {
+    "bridge": "tools.close",
+    "effect": "关这次试纸结果面板，保留同批检测证据。",
+    "limit": "不改标签、不消耗另一张；不会代替关试纸盒。",
+    "verification": "结果框关闭，同件液体没变时可查看 water_memory。"
+  },
+  "close_strip_kit": {
+    "bridge": "action.execute",
+    "effect": "关闭自有试纸盒，解除操作窗口。",
+    "limit": "关盒不新增检测、不移除同批记录。",
+    "verification": "原盒窗口关闭，再看可用动作。"
+  },
+  "fill_water": {
+    "bridge": "water.fill",
+    "effect": "在已可达的水龙头把一个自有容器补到原版允许的满量。",
+    "limit": "有原液会混入，旧检测失效；不是指定毫升数或把桶直接变成饮用水。",
+    "verification": "同容器补满；来源作先验，档位需要证据。"
+  },
+  "drain_water": {
+    "bridge": "water.drain",
+    "effect": "把一个可达自有容器中的液体一次倒空，回收容器。",
+    "limit": "不可回收原液，不支持部分排放；优先保留还能卖或用的水。",
+    "verification": "同容器归零；不能沿用旧水样。"
+  },
+  "pour_water": {
+    "bridge": "items.use",
+    "effect": "把指定自有源液倒入指定容器，用于换规格、分装或混合。",
+    "limit": "原版按可容纳体积转移，不是任意精确毫升；不要把源试纸结果直接赋给接收瓶。",
+    "verification": "核两端体积、容量与实际转移，混合后按新批次判断。"
+  },
+  "purify_water": {
+    "bridge": "items.use",
+    "effect": "用当前支持的海德拉便携净水器处理指定自有水批。",
+    "limit": "按量耗耐久，通常用于把脏水处理到基础水；不是升级到优质水的通用按钮。",
+    "verification": "核耐久前后和同容器，用实际读数确认档位。"
+  },
+  "open_label_panel": {
+    "bridge": "items.use",
+    "effect": "打开这一件水的原版标签打印界面。",
+    "limit": "只是打开；旧标签或打开动作不认证水质。",
+    "verification": "标签面板绑定到目标实例。"
+  },
+  "set_water_label": {
+    "bridge": "labels.set",
+    "effect": "选择所见原版标签，让标签匹配已证实的水质。",
+    "limit": "只改标识、不改变液体或纯度；已匹配不用重贴。",
+    "verification": "同件原版标签变化且样本未被当成新检测。"
+  },
+  "close_label_panel": {
+    "bridge": "labels.close",
+    "effect": "关闭标签打印面板，回到原操作。",
+    "limit": "不贴新标签、不净化。",
+    "verification": "同一面板关闭。"
+  },
+  "scan_water": {
+    "bridge": "items.use + water.inspect",
+    "effect": "用自有扫描仪读这件水的原版成分与纯度，节约试纸。",
+    "limit": "须实际对目标使用扫描仪；不是读取隐藏液体，也不能用另一瓶的样本代替。",
+    "verification": "同件原版扫描结果与样本绑定。"
+  },
+  "close_scanner": {
+    "bridge": "water.close",
+    "effect": "关原版扫描面板，释放当前扫描绑定。",
+    "limit": "不是清空同批历史；重新扫描其它件要明确选新目标。",
+    "verification": "扫描面板关闭，旧读数仅以同批历史使用。"
+  },
+  "open_device": {
+    "bridge": "vending.open / storage.open",
+    "effect": "打开所选设备查看真实槽位、产物、余额或控件。",
+    "limit": "只打开，不自动启用或运行；普通箱子用 open_supply_box。",
+    "verification": "对应设备窗口打开，核角色、供电与下一步。"
+  },
+  "close_device": {
+    "bridge": "storage.open / action.execute",
+    "effect": "关闭选定设备窗口，解除操作干扰。",
+    "limit": "不取回电源、产物或余额，也不代表停机。",
+    "verification": "对应窗口关闭，已装物或余额按后续状态核实。"
+  },
+  "load_device": {
+    "bridge": "items.move",
+    "effect": "把指定物品装到设备的指定原版槽，例如供电、净水水源或售水机分档槽。",
+    "limit": "确认角色、准入、所有权与档位；装入不代表开始生产或已售出。",
+    "verification": "同件与目标槽对上；夜间效果另核。"
+  },
+  "unload_device": {
+    "bridge": "items.move",
+    "effect": "把指定槽里的电源、水源或成品取回己方库存。",
+    "limit": "从机器取出才是取回；移走唯一电源会影响设备，下次使用前先核。",
+    "verification": "原槽减少、同件入库，电源/产物身份一致。"
+  },
+  "print_bottle": {
+    "bridge": "action.execute",
+    "effect": "用当前打印机可用的规格按钮生产一个空容器。",
+    "limit": "产物留在输出槽且耗电/可能花费；看真实规格、空输出位和销路。",
+    "verification": "新空瓶、实际容量与耗电/费用；需 unload_device 取回。"
+  },
+  "toggle_converter": {
+    "bridge": "items.toggle",
+    "effect": "开或关选定电流转换器，改变设备从店铺电力取用的条件。",
+    "limit": "不等于购买夜间电力或给电池预充；费用以现场原版为准。",
+    "verification": "记录开关、当前供电条件；打印等实际费用另核。"
+  },
+  "collect_fountain": {
+    "bridge": "vending.collect",
+    "effect": "把自动售水机余额转到钱包，不是另一次售水。",
+    "limit": "不是重新卖一次水；机内余额和钱包现金不能重复计收入。",
+    "verification": "余额归零、钱包实增和取款账目一致。"
+  },
+  "open_supply_box": {
+    "bridge": "storage.open",
+    "effect": "开普通档案箱查看其中实际补给或物品。",
+    "limit": "不视为设备、不消耗补给、不凭箱名推定内容。",
+    "verification": "对应箱窗口和可见物品。"
+  },
+  "close_supply_box": {
+    "bridge": "storage.open",
+    "effect": "关指定普通档案箱窗口。",
+    "limit": "不改变内容、不卖箱内物品。",
+    "verification": "对应箱窗口关闭。"
+  },
+  "open_contact_card": {
+    "bridge": "items.activate",
+    "effect": "打开己方王尔德名片以获原版可见联系线索。",
+    "limit": "确认有可达电话再查名片；名片不是解锁或付款。",
+    "verification": "看到同一名片面板，实际拨号是另一动作。"
+  },
+  "open_phone": {
+    "bridge": "network.phone",
+    "effect": "打开原版电话，准备查看联系或拨号。",
+    "limit": "不拨号、不读到最终报价、不付款。",
+    "verification": "原版电话在场且可用控件出现。"
+  },
+  "dial_contact": {
+    "bridge": "network.dial",
+    "effect": "用已可证的联系方式拨号。",
+    "limit": "可能还需推进对白或浏览服务；不是自动解锁。",
+    "verification": "确认原版电话进入对应联系人对白。"
+  },
+  "advance_network_dialogue": {
+    "bridge": "action.execute",
+    "effect": "推进当前电话/人脉对白到下一个原版可用节点。",
+    "limit": "不重复拨号，不以普通推进按钮替代付款。",
+    "verification": "电话对白或服务入口发生对应变化。"
+  },
+  "network_browse": {
+    "bridge": "action.execute",
+    "effect": "从电话/联系人对白进入原版服务菜单。",
+    "limit": "只是浏览，不收费。",
+    "verification": "原版列表打开，再按需切页/选项目。"
+  },
+  "network_tab": {
+    "bridge": "network.tab",
+    "effect": "切换原版服务分类；查看当前分类的项目与前置。",
+    "limit": "不是项目购买，旧页面报价不能套用。",
+    "verification": "当前标签切换，重看项目和价格。"
+  },
+  "network_select": {
+    "bridge": "network.select",
+    "effect": "选中服务，取得本局当前报价、条件及购买资格。",
+    "limit": "可能已解锁或不满足前置；只报价不付款，必须用新的原版确认项。",
+    "verification": "当前项目、价格/恩惠及资格；现金未变。"
+  },
+  "network_purchase": {
+    "bridge": "network.purchase",
+    "effect": "接受当前原版报价，实际支付现金/恩惠以购买或解锁服务。",
+    "limit": "核当前 quote 和前置、余钱及实际用途；不按攻略历史价下单。",
+    "verification": "钱包、恩惠、实际权益与账本核对。"
+  },
+  "network_close": {
+    "bridge": "network.close",
+    "effect": "关闭原版人脉服务菜单，结束本次浏览。",
+    "limit": "不取消已付交易；电话是否仍开按回执观察。",
+    "verification": "服务页关闭，再看是否需要 close_phone。"
+  },
+  "close_phone": {
+    "bridge": "network.phone",
+    "effect": "关闭退回可关状态的原版电话。",
+    "limit": "不替代关人脉页或强退原版对白；不付款。",
+    "verification": "电话窗口关闭，能返回当前营业状态。"
+  },
+  "pay_rent": {
+    "bridge": "action.execute",
+    "effect": "在房东当面出现的当前按钮支付周租，可能包含欠租。",
+    "limit": "预算提醒不是付款入口；只用原版本次金额，不是按揭或买断。",
+    "verification": "实扣、账本 rent_cost、欠租归零与租期刷新。"
+  },
+  "buy_property": {
+    "bridge": "action.execute",
+    "effect": "按房东当前现金买断按钮实际取得店铺产权。",
+    "limit": "须有足额现金和对应原版资格；不是按揭，不继续伪造晨报。",
+    "verification": "原版实扣、产权及买断结局，停止派发。"
+  },
+  "inspect_merchandise": {
+    "bridge": "items.targets / items.use / inspection.read",
+    "effect": "在付款前用自有放大镜检查一件原版允许检查的顾客商品。不耗试纸、不付款。",
+    "limit": "交易面板关闭、顾客货品与放大镜当前可见；按本次对应 item_ref。没有检查动作不等于货为正品。",
+    "verification": "工具回执与当前 inspection.read 的同件、同工具、同序号和可见证据一致。"
+  },
+  "close_merchandise_inspection": {
+    "bridge": "inspection.close / inspection.read",
+    "effect": "关闭实际放大镜面板；不付款，不提交对质。",
+    "limit": "仅该件的已绑定检查面板。",
+    "verification": "面板已关闭，现金不变；过去结果仅作该访次同件参考。"
+  },
+  "mark_inspection_issue": {
+    "bridge": "action.execute / inspection.read",
+    "effect": "在原版检查面板勾选（或取消勾选）一个对质原因；还没有对质。",
+    "limit": "香烟仅匹配本次放大镜核实的可见异常，同时只选一处；包装盒问题没有对应证据时不开放。",
+    "verification": "核对同件面板、实际勾选状态和现金。"
+  },
+  "confront_seller": {
+    "bridge": "action.execute / trade.inspect",
+    "effect": "用唯一已勾选并有本件实测支持的原因提交原版卖家对质。不会付款。",
+    "limit": "原版对质按钮可达，仍是同次访客的未购香烟；反馈未必接受，禁止重复点击。",
+    "verification": "核对原版响应及现金未变；收到反馈不等于降价，要读同件刷新后的报价及标签。"
+  },
+  "open_seller_bargain": {
+    "bridge": "action.execute / business.inspect",
+    "effect": "打开卖家价格协商，不提价、不付款。",
+    "limit": "已解锁原版图标，对单一 SELL 卖家已有同件原版报价；不是普通交易面板。",
+    "verification": "原版价格协商面板开启，同访次且现金不变。"
+  },
+  "close_seller_bargain": {
+    "bridge": "action.execute / business.inspect",
+    "effect": "关闭价格协商面板，不离场、不付款。",
+    "limit": "原版图标当前可达；和关闭普通交易面板是两回事。",
+    "verification": "协商面板关闭，同访次且现金不变。"
+  },
+  "request_seller_discount": {
+    "bridge": "action.execute / trade.inspect",
+    "effect": "向 SELL 卖家按原版当前按钮提出一个折扣；非购买，可能拒绝或离开。",
+    "limit": "当前可见的百分比、交易端和同件报价；不猜接受率，不执行勒索。",
+    "verification": "核对实际原版反馈、同件报价变化或顾客离开，现金未变；提交之后重新询价，不沿用旧报价。"
+  }
+}

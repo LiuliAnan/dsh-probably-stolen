@@ -172,5 +172,66 @@ class FixtureVersion(unittest.TestCase):
             self.assertFalse(exact_pre_callback_rejection(audit,scope,option|{'args':args|{'item_id':'different'}},error))
 
 
+class ShowcaseCapacity(unittest.TestCase):
+    def test_only_the_original_stock_capacity_rejection_can_refresh(self):
+        from showcase_evidence import ERROR, REFRESH
+        scope={'session_id':'session','slot_id':423}
+        op='showcase.move'
+        args={'action':'stock','item_id':'bucket','item_token':'exact','count':1,'container_id':'shelf'}
+        option={'operation':op,'args':args}
+        sent={'operation':op,'request_id':'rid','identity':scope,'args':args}
+        request={'operation':op,'request_id':'rid','session_id':'session','args':args}
+        receipt=request|{'request':request,'status':'rejected','data':{'error':ERROR,'error_type':'InvalidOperationException'}}
+        error=Review(f'unverified_dispatch:{op}:rid:rejected:{ERROR}')
+        with TemporaryDirectory() as tmp:
+            path=Path(tmp); audit=Mock(path=path)
+            write(path/'01-dispatch-intent.json',sent)
+            receipt_file=path/'02-dispatch-receipt.json'
+            def check(reply, observed=option, failure=error):
+                # write() is append-only; reset only the temporary test fixture file.
+                receipt_file.unlink(missing_ok=True)
+                write(receipt_file,reply)
+                return exact_pre_callback_rejection(audit,scope,observed,failure)
+            self.assertEqual(check(receipt),REFRESH)
+            self.assertIsNone(check(receipt|{'status':'outcome_unknown'}))
+            self.assertIsNone(check(receipt|{'request':None}))
+            self.assertIsNone(check(receipt|{'request':request|{'session_id':'other'}}))
+            self.assertIsNone(check(receipt|{'data':{'error':'native_slot_routes_to_other_inventory'}}))
+            self.assertIsNone(check(receipt,option|{'args':args|{'container_id':'other'}}))
+            self.assertIsNone(check(receipt,option,Review('network timeout')))
+            write(path/'03-dispatch-effect.json',{'observed':True})
+            self.assertIsNone(check(receipt))
+
+    def test_projection_suppresses_only_exact_native_negative_and_rechecks_selected_item(self):
+        stock='stock'; shelf='shelf'
+        shift=ModelShift(Mock(),{},Mock(),Path('.'),'shift')
+        shift.production_enabled=True
+        shift.state=Mock(return_value={'data':[row('bucket','bucket'),row('bar','bar'),row('unknown','unknown')]})
+        shift.describe_item=lambda item,**_: {'label':item['label']}
+        def read(op,query=None):
+            if op=='showcase.inspect':
+                return {'container_id':shelf,'container':{'content_complete':True}}
+            assert op=='storage.accepts'
+            if query['item_id']=='unknown':
+                # An unrelated negative must not suppress this item.
+                return query|{'item_id':'other','placement_available':False,'mutation_performed':False}
+            return query|{'placement_available':query['item_id']!='bucket','mutation_performed':False}
+        shift.read=Mock(side_effect=read)
+        def project(preflight=False):
+            view={}; added=[]
+            shift.inventory_options(view,lambda *parts: added.append(parts[3]),{'containers':{'stock':stock}},2,None,[],preflight)
+            return view,[r['item_id'] for r in added]
+        view,options=project()
+        self.assertEqual(options,['bar','unknown'])
+        self.assertEqual(view['showcase']['customer_forecast_state'],'not_visible_or_no_text')
+        self.assertEqual(view['inventory'][0]['showcase_placement'],'native_blocked_for_current_layout')
+        self.assertNotIn('showcase_placement',view['inventory'][-1])
+        shift.preflight_kind='display_item'
+        shift.preflight_item_ref=item_ref(row('bar','bar'))
+        shift.read.reset_mock()
+        self.assertEqual(project(True)[1],['bar'])
+        self.assertEqual([c.args[1]['item_id'] for c in shift.read.call_args_list if c.args[0]=='storage.accepts'],['bar'])
+
+
 if __name__=='__main__':
     unittest.main()

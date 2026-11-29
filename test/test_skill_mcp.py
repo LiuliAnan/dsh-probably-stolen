@@ -90,6 +90,19 @@ class SkillProtocol(unittest.TestCase):
         self.assertNotIn(lease,evidence);self.assertNotIn(CODE,evidence)
         self.assertNotIn('session_id":"session-',evidence);self.assertIn(skill.TRANSPORT,evidence)
 
+    def test_action_help_only_labels_current_choices_and_does_not_authorize(self):
+        lease=self.claim()
+        opened=self.run.observe(lease)
+        self.assertEqual(set(opened['snapshot']['action_help']),{'open_shop'})
+        unknown=self.act(lease,opened['observation_id'],'finish_night:1')
+        self.assertEqual(unknown['code'],'option_not_observed_copy_latest')
+        self.head.project.side_effect=[self.head.project.return_value,
+            ({'day':1},{'new':{'public':{'kind':'call_guest'}}})]
+        out=self.act(lease,opened['observation_id'])
+        self.assertEqual(set(out['next_observation']['snapshot']['action_help']),{'call_guest'})
+        self.assertIn('不代表',out['next_observation']['snapshot']['action_help']['call_guest'])
+        self.head.dispatch.assert_called_once()
+
     def test_follow_up_failure_preserves_verified_receipt_without_act_retry(self):
         lease=self.claim(); ticket=self.ticket(lease)
         row=({'day':1},{NATIVE:{'public':{'kind':'open_shop'}}})
@@ -200,6 +213,28 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(snap['options'][0]['kind'],'sell_one')
         self.head.dispatch.assert_called_once()
 
+    def test_water_lab_preserves_only_the_exact_bottle_quote_in_the_same_visit(self):
+        quoted,unquoted='i-quoted','i-same-label-but-other-bottle'
+        self.run.record_offers({'customer':{'visit_ref':'v-seller'},'counter':[
+            {'item_ref':quoted,'offer':32,'quote_state':'native_single_quote'}]})
+        def lab(visit):
+            snap={'customer':{'visit_ref':visit},'water_lab':{'candidates':[
+                {'item_ref':r,'owned':False,'label':'瓶装水（标准）'} for r in (quoted,unquoted)]}}
+            self.run.record_offers(snap)
+            self.run.attach_trade_facts(snap)
+            return [row['price_evidence'] for row in snap['water_lab']['candidates']]
+        first,second=lab('v-seller')
+        self.assertEqual(first,{'state':'prior_only','current_native_price':None,'last_seen_same_visit_price':32})
+        self.assertEqual(second,{'state':'unquoted','current_native_price':None,'last_seen_same_visit_price':None})
+        self.assertEqual(lab('v-different-seller'),[second,second])
+
+    def test_opening_protection_requires_verified_original_report_line(self):
+        line='-新开张的店铺暂时不会遭贼，保护期还剩3晚。'
+        result=skill.morning_opening_protection({'day':2,'night_report':[line]})
+        self.assertEqual(result,{'source':'verified_native_morning_report','report_day':2,'remaining_nights':3})
+        self.assertIsNone(skill.morning_opening_protection({'day':2,'night_report':['保险已生效', '保护期新闻']}))
+        self.assertIsNone(skill.morning_opening_protection({'day':2,'night_report':[line,line]}))
+
     def test_missing_decision_is_logged_and_does_not_dispatch(self):
         lease=self.claim(); ticket=self.ticket(lease)
         self.assertEqual(ticket,'obs-1')
@@ -239,6 +274,8 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(deferred['prior_same_visit_offer'],41)
         self.assertEqual(deferred['visible']['price_evidence']['state'],'prior_only')
         self.assertIsNone(deferred['visible']['native_offer'])
+        self.assertEqual(deferred['visible']['visible_trade_evidence'],{
+            'tooltip_estimated_value':50,'same_batch_reading':None,'same_batch_split_count':None})
         self.assertEqual(deferred['visible']['declared_grade'],'优质水')
         self.assertFalse(deferred['visible']['same_batch_sample_available'])
         self.assertNotIn(CODE,deferred['model_reason'])
@@ -249,6 +286,90 @@ class SkillProtocol(unittest.TestCase):
         model=submit(self.ticket(lease))['model_summary']
         self.assertIsNone(model['deferred_items'][0]['prior_same_visit_offer'])
         self.assertEqual(model['deferred_items'][0]['visible']['price_evidence']['state'],'unquoted')
+
+    def test_replay_same_seller_only_quoted_bottle_has_same_visit_price(self):
+        # 427 observation: a real 89 quote, followed by three separate 750 mL tooltips.
+        visit={'visit_ref':'v-same'}
+        observed={'customer':visit,'counter':[{'item_ref':'big','offer':89,'quote_state':'native_single_quote'}]}
+        self.run.record_offers(observed)
+        unseen=[{'item_ref':ref,'offer':None,'quote_state':'front_no_single_quote','owned':False,
+                 'visible_tooltip':f'<color=#123456>预估价值：{estimate}，基础价值：35</color>',
+                 'water_memory':{'available':False}}
+                for ref,estimate in [('ghost',25),('rust',12),('premium',50)]]
+        snapshot={'customer':visit,'counter':unseen}
+        self.run.record_offers(snapshot)
+        self.run.attach_trade_facts(snapshot)
+        for bottle,estimate in zip(unseen,(25,12,50)):
+            self.assertEqual(bottle['price_evidence'],{'state':'unquoted',
+                'current_native_price':None,'last_seen_same_visit_price':None})
+            self.assertEqual(bottle['visible_trade_evidence']['tooltip_estimated_value'],estimate)
+            self.assertIsNone(bottle['visible_trade_evidence']['same_batch_reading'])
+        self.assertEqual(self.run.visit_offers,{'big':89})
+
+    def test_opening_plan_requires_verified_visible_target_before_dispatch_and_keeps_ticket(self):
+        lease=self.claim(); ref='i-'+'a'*12
+        self.run.purchase_costs[ref]=10
+        self.head.project.return_value=({'day':1,'day_limit':1,'inventory':[
+            {'item_ref':ref,'label':'咖啡因药片','storage_group':'stock'},
+            {'item_ref':'i-'+'b'*12,'label':'基础水','storage_group':'showcase'}],
+            'showcase':{'customer_information':[]}}, {NATIVE:{'public':{'kind':'open_shop'}}})
+        seen=self.run.observe(lease)
+        ticket=seen['observation_id']
+        self.assertEqual(seen['snapshot']['opening_stock'],[{'item_ref':ref,'label':'咖啡因药片',
+            'location':'stock','verified_purchase_cost':10}])
+        self.assertEqual(self.act(lease,ticket)['code'],'opening_plan_required_or_invalid')
+        note=skill.DecisionSummary(alternative='改做药片专场',uncertainty='没读到预览')
+        def apply(timing,target,day=None):
+            note.opening_plan=skill.OpeningPlan(priority_category='水',item_ref=target,timing=timing,
+                target_day=day,condition='只遇到确实有药片需求才拿去询价')
+            return self.run.act(lease,ticket,OPTION,'比较两类真实回款',note)
+        for args in [('today_display',ref),('today_matching_customer','i-'+'b'*12),('later_opening',ref,2)]:
+            self.assertEqual(apply(*args)['code'],'opening_plan_required_or_invalid')
+        self.head.dispatch.assert_not_called()
+        self.assertFalse((self.root/'pending').exists())
+        out=apply('today_matching_customer',ref)
+        self.assertEqual(out['status'],'verified')
+        self.head.dispatch.assert_called_once()
+        intent,=(self.root/'skill-audit'/out['dispatch_id']).glob('*-skill-intent.json')
+        decision=json.loads(intent.read_text(encoding='utf-8'))['decision']
+        self.assertEqual(decision['opening_plan']['timing'],'today_matching_customer')
+        self.assertEqual(decision['opening_context']['forecast_state'],'not_visible_or_no_text')
+        self.assertEqual(decision['opening_context']['showcase_items'][0]['label'],'基础水')
+
+    def test_nested_public_reason_accepted_but_conflicting_reasons_do_not_dispatch(self):
+        lease=self.claim(); ticket=self.ticket(lease)
+        note=skill.DecisionSummary(alternative='无',uncertainty='无',reason='说明这一步做什么')
+        conflict=self.run.act(lease,ticket,OPTION,'另一个不一致的理由',note)
+        self.assertEqual(conflict['code'],'conflicting_public_reason')
+        self.head.dispatch.assert_not_called()
+        self.assertEqual(self.run.act(lease,ticket,OPTION,None,note)['status'],'verified')
+        self.head.dispatch.assert_called_once()
+
+    def test_unquoted_water_dismissal_requires_supported_review_without_spending_ticket(self):
+        lease=self.claim(); ref='i-'+'c'*12
+        self.run.seen_trade_panels.add('visit-test')
+        snap={'day':1,'cash':350,'customer':{'intent':'SELL','visit_ref':'visit-test','greeting_started':True},
+              'readiness':{},'counter':[{'item_ref':ref,'label':'瓶装水（标准）','owned':False,'count':1,
+                                        'visible_tooltip':'[水]\n750 ml / 750 ml'}]}
+        self.head.project.return_value=(snap,{NATIVE:{'public':{'kind':'dismiss_guest'}},
+            'n-stage':{'public':{'kind':'stage_for_quote','item_ref':ref}}})
+        self.head.dispatch.return_value={'status':'verified','kind':'dismiss_guest','receipt_id':'native-fake'}
+        seen=self.run.observe(lease)
+        ticket=seen['observation_id']
+        note=skill.DecisionSummary(alternative='询单瓶',uncertainty='未测')
+        def dismiss():
+            return self.run.act(lease,ticket,'dismiss_guest:1','比较原料与能力',note)
+        denied=dismiss()
+        self.assertEqual(denied['code'],'supplier_water_review_required')
+        self.assertEqual(denied['missing_item_refs'],[ref])
+        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='声称毛利薄',water_basis='single_price')]
+        self.assertEqual(dismiss()['code'],'supplier_water_review_required')
+        self.head.dispatch.assert_not_called()
+        self.assertFalse((self.root/'pending').exists())
+        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='已持更低成本足量原料',water_basis='sufficient_alternative_stock')]
+        out=dismiss()
+        self.assertEqual(out['status'],'verified')
+        self.head.dispatch.assert_called_once()
 
     def test_ticket_ttl_and_preflight_rechecks_option(self):
         lease=self.claim();ticket=self.ticket(lease);self.clock=90
@@ -395,7 +516,7 @@ class StdioSkill(unittest.TestCase):
             return json.loads(next(block.text for block in result.content if block.type=='text'))
 
         async def check(config):
-            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8',str(REPO/'bridge'/'skill_mcp.py'),'serve','--config',str(config)])
+            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8',str(REPO/'bridge'/'skill_mcp.py'),'serve','--config',str(config),'--rag-index',str(config.parent/'absent-rag.sqlite')])
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as client:
                     await client.initialize()
@@ -405,6 +526,22 @@ class StdioSkill(unittest.TestCase):
                     self.assertFalse(tools['act'].annotations.readOnlyHint)
                     knowledge=await client.call_tool('lookup',{'query':'清洁服务','kind':'rules','topic':'night'})
                     self.assertIn('shop:night-cleaning',str(payload(knowledge)))
+                    guide=payload(await client.call_tool('lookup',{'query':'guide-v1.2:p9-12-source','kind':'section'}))['sources'][0]
+                    self.assertEqual((guide['page_start'],guide['page_end']),(9,12))
+                    self.assertEqual(guide['authority'],'guide_rev116_not_current_observation')
+                    self.assertIn('api:stage_for_quote',guide['references'])
+                    endpoint=payload(await client.call_tool('lookup',{'query':'api:stage_for_quote','kind':'section'}))['sources'][0]
+                    self.assertEqual(endpoint['bridge_operation'],'trade.stage')
+                    self.assertIn('不付款',endpoint['conditions'][0])
+                    self.assertNotIn('option_id',endpoint)
+                    missing=payload(await client.call_tool('lookup',{'query':'api:developer.console.execute','kind':'section'}))
+                    self.assertNotEqual(missing['status'],'reference')
+                    sem=payload(await client.call_tool('lookup',{'query':'设备没把钱转入钱包','kind':'semantic','scope':'api'}))
+                    self.assertEqual((sem['status'],sem['retrieval']['vector']),('reference_unavailable','index_missing'))
+                    self.assertEqual(sem['sources'],[])
+                    matched=payload(await client.call_tool('lookup',{'query':'清洁服务','kind':'search'}))
+                    self.assertEqual(matched['retrieval']['mode'],'legacy_lexical')
+                    self.assertIn('shop:night-cleaning',str(matched))
                     viewed=await client.call_tool('observe')
                     self.assertEqual(payload(viewed)['status'],'reference_only')
                     result=await client.call_tool('act',{'lease':'fake','observation_id':'fake','option_id':'fake','reason':'no'})
@@ -413,6 +550,34 @@ class StdioSkill(unittest.TestCase):
             base=Path(temp); config=base/'offline.json'
             config.write_text(json.dumps({'wiki':str(base),'index':str(base/'index.sqlite')}),encoding='utf-8')
             asyncio.run(check(config))
+
+
+    def test_cold_vector_query_over_stdio_with_local_assets(self):
+        from rag import DEFAULT_INDEX, DEFAULT_MODEL_CACHE, MODEL_REPO, MODEL_REVISION, MODEL_FILES
+        snapshot=DEFAULT_MODEL_CACHE/('models--'+MODEL_REPO.replace('/', '--'))/'snapshots'/MODEL_REVISION
+        if not DEFAULT_INDEX.is_file() or not all((snapshot/file).is_file() for file in MODEL_FILES):
+            self.skipTest('Build the optional local RAG to check Windows stdio cold-start')
+
+        async def check(config):
+            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8',str(REPO/'bridge'/'skill_mcp.py'),
+                                                                      'serve','--config',str(config)])
+            async with stdio_client(params) as (read,write):
+                async with ClientSession(read,write) as client:
+                    await client.initialize()
+                    # Wait until the transport is reading; the cold bug occurred after a normal section lookup.
+                    for args in ({'query':'guide-v1.2:index','kind':'section'},
+                                 {'query':'水商开局 幽灵水 铁锈水 原料 分装 净化 试纸','kind':'search','scope':'guide'},
+                                 {'query':'刚营业时如何处理颜色和标签不一致的开局水','kind':'semantic','scope':'guide'}):
+                        result=await client.call_tool('lookup',args)
+                        self.assertFalse(result.isError)
+                        if args['kind']!='section':
+                            body=result.structuredContent or json.loads(result.content[0].text)
+                            self.assertEqual(body['retrieval']['vector'],'used')
+                            self.assertTrue(any('vector' in row['matched_by'] for row in body['sources']))
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp); config=base/'offline.json'
+            config.write_text(json.dumps({'wiki':str(base),'index':str(base/'index.sqlite')}),encoding='utf-8')
+            asyncio.run(asyncio.wait_for(check(config),15))
 
 
 if __name__=='__main__': unittest.main()

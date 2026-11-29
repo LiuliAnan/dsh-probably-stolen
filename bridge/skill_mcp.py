@@ -23,7 +23,12 @@ from pawnshop_mcp.shift import Audit, Review
 
 if __name__=='__main__':
     sys.path.insert(0,str(Path(__file__).resolve().parent))
+from decision_evidence import (guest_evidence, missing_water_reviews, opening_context, opening_plan_valid,
+                               opening_stock, supplier_water_candidates, visible_trade_evidence, wholesale_comparison)
 from model_actions import ModelShift, reject
+from native_reference import action_help, lookup_native
+from item_prices import lookup_price
+from rag import DEFAULT_INDEX, DEFAULT_MODEL_CACHE, Rag
 from observe import main as lookup_sources
 from shopkeeper import arm, permit, read, scope_receipt, session_live, stop, write
 
@@ -42,27 +47,51 @@ def digest(code):
 class DeferredItem(BaseModel):
     model_config = ConfigDict(extra='forbid')
     item_ref: str = Field(pattern=r'^i-[a-f0-9]{12}$')
-    reason: str = Field(min_length=1,max_length=120,description='简述这个没有购买或准备退回的商品的具体顾虑。')
+    reason: str = Field(min_length=1,max_length=160,description='本件未买的依据，例：实价、净化耐久/替代原料、销路或无法询价的具体条件。')
+    water_basis: Literal['single_price','sufficient_alternative_stock','no_viable_outlet','processing_constraint','specific_quality_risk','quote_unavailable']|None = Field(
+        default=None,description='送客时给 supplier_water 每件未买的水选择理由。价差是理由须用 single_price 并有本件报价；仅批发不值不能替代逐件判断。')
+
+
+class OpeningPlan(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    priority_category: str = Field(min_length=1,max_length=40,description='今日主推的商品买家品类；供货灯牌不算商品买家。')
+    item_ref: str = Field(pattern=r'^i-[a-f0-9]{12}$',description='从 opening_stock 选一件重点待回款采购；未出现它的销售回执就不记回款。')
+    timing: Literal['today_display','today_matching_customer','later_opening','outside_authorized_days']
+    target_day: int|None = Field(default=None,ge=1,le=7,description='仅 later_opening 填授权内拟陈列的营业日。')
+    condition: str = Field(min_length=1,max_length=160,description='实际安排、争位如需如何处理，或等待的明确需求；不要保证来客。')
 
 
 class DecisionSummary(BaseModel):
     """Public decision note, not a request for hidden model reasoning."""
     model_config = ConfigDict(extra='forbid')
+    reason: str|None = Field(default=None,max_length=240,description='兼容把公开理由放在 decision 时使用；不要同时提交两份不同理由。')
     alternative: str = Field(min_length=1,max_length=120,description='未选的有意义选项及简因；无则写无。')
     uncertainty: str = Field(min_length=1,max_length=120,description='尚未核实的关键信息；无则写无。')
     sources: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list,max_length=4,description='只列本次 MCP 已返回、实际引用的攻略 ID。')
-    deferred_items: list[DeferredItem] = Field(default_factory=list,max_length=10,
-        description='退货或送客时，可逐件记下仍在当前柜台但没买的候选；同名用 item_ref。')
+    deferred_items: list[DeferredItem] = Field(default_factory=list,max_length=25,
+        description='送客时给 supplier_water 的未买水逐件填写；也可记录其余商品。认 item_ref，不按同名归并。')
+    opening_plan: OpeningPlan|None = Field(default=None,description='仅 open_shop 使用；若最新观察 opening_stock 非空则必填。')
 
 
 def utc_now():
     return datetime.now(timezone.utc).isoformat(timespec='milliseconds')
 
 
+def morning_opening_protection(verified_after):
+    day=verified_after.get('day')
+    if type(day) is not int or day<2:
+        return None
+    matches=[int(m[1]) for text in verified_after.get('night_report',[]) if isinstance(text,str)
+             and (m:=re.fullmatch(r'-?新开张的店铺暂时不会遭贼，保护期还剩([0-9]{1,2})晚。',text.strip()))]
+    if len(matches)==1:
+        return {'source':'verified_native_morning_report','report_day':day,'remaining_nights':matches[0]}
+    return None
+
+
 def item_evidence(item):
     look=item.get('water_appearance',{})
     memory=item.get('water_memory',{})
-    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state','price_evidence','verified_purchase_cost','quoted_less_purchase_cost') if k in item}|{
+    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state','price_evidence','verified_purchase_cost','quoted_less_purchase_cost','visible_trade_evidence') if k in item}|{
         'native_offer':item.get('offer') if item.get('quote_state')=='native_single_quote' else None, 'declared_grade':look.get('declared_label'),
         'appearance':look.get('assessment') if look.get('available') else None,
         'same_batch_sample_available':memory.get('available') is True,
@@ -97,8 +126,12 @@ class SkillRun:
         self.purchase_costs={}
         self.wholesale_lots=[]
         self.modified_water=set()
+        self.opening_protection=None
         self.strip_binding=None
         self.scanner_binding=None
+        self.magnifier_binding=None
+        self.inspection_visit=None
+        self.inspection_memory={}
         self.phone_session=False
         self.phone_unavailable_day=None
         self.contact_call_pending=False
@@ -178,6 +211,7 @@ class SkillRun:
             aliases[alias]=key
             options.append(row|{'option_id':alias})
         snapshot['options']=options
+        snapshot['action_help']=action_help(counts)
         back=[item for item in snapshot.get('counter',[]) if item.get('side')=='back']
         if snapshot.get('readiness',{}).get('negotiation_open'):
             state='negotiation_open'
@@ -199,6 +233,9 @@ class SkillRun:
         head.production_enabled=True
         head.equipment_enabled=True
         head.scanner_binding=self.scanner_binding
+        head.merchant_tools_enabled=True
+        head.magnifier_binding=self.magnifier_binding
+        head.inspections_seen=frozenset(self.inspection_memory)
         head.phone_session=self.phone_session
         head.phone_unavailable_day=self.phone_unavailable_day
         head.contact_call_pending=self.contact_call_pending
@@ -237,6 +274,14 @@ class SkillRun:
                 aliases=self.ticket_options(snapshot,options)
                 self.record_offers(snapshot)
                 self.attach_trade_facts(snapshot)
+                snapshot['guest_and_water_evidence_version']=1
+                if (guest:=guest_evidence(snapshot)) is not None:
+                    snapshot['guest_evidence']=guest
+                if (snapshot.get('customer',{}).get('intent') in ('SELL','SELLNBUY')
+                        and (water:=supplier_water_candidates(snapshot))):
+                    snapshot['supplier_water']=water
+                if self.opening_protection and self.opening_protection['report_day']==snapshot['day'] and 'night' in snapshot:
+                    snapshot['night']['opening_protection']=self.opening_protection.copy()
                 self.ticket=(token,self.clock()+90,aliases,snapshot)
                 audit.log('skill-observation',{'transport':TRANSPORT,'lease_id':self.lease_id,'observation_id':token,
                     'at':utc_now(),'snapshot':snapshot})
@@ -271,6 +316,11 @@ class SkillRun:
                 max(0,r['paid']-r['received']) for r in outstanding)
         for item in snapshot.get('counter',[]):
             ref=item.get('item_ref')
+            reading=self.inspection_memory.get((snapshot.get('customer',{}).get('visit_ref'),ref))
+            if reading is not None:
+                item['same_visit_inspection']={'state':'previous_native_snapshot_exact_instance_not_a_live_read',
+                    'family':reading['family'],'assessment':reading['assessment'],
+                    'visible_issues':[part['part'] for part in reading['parts'] if part.get('visible_issue') is True]}
             live=item.get('offer') if item.get('quote_state')=='native_single_quote' else None
             live=live if type(live) is int and live>=0 else None
             prior=self.visit_offers.get(ref)
@@ -281,10 +331,26 @@ class SkillRun:
                 item['verified_purchase_cost']=cost
                 if live is not None and ref not in self.modified_water:
                     item['quoted_less_purchase_cost']=live-cost
+        # Strip tools open a new UI surface. Carry forward the visible quote for
+        # this exact item and visit, not the batch total or a similar bottle.
+        for item in snapshot.get('water_lab',{}).get('candidates',[]):
+            prior=self.visit_offers.get(item.get('item_ref'))
+            if item.get('owned') is False:
+                item['price_evidence']={'state':'prior_only' if prior is not None else 'unquoted',
+                                        'current_native_price':None,'last_seen_same_visit_price':prior}
         for item in snapshot.get('inventory',[]):
             ref=item.get('item_ref')
             if ref in self.purchase_costs:
                 item['verified_purchase_cost']=self.purchase_costs[ref]
+        for item in (*snapshot.get('counter',[]),*snapshot.get('water_lab',{}).get('candidates',[])):
+            facts=visible_trade_evidence(item)
+            if any(value is not None for value in facts.values()):
+                item['visible_trade_evidence']=facts
+        snapshot['decision_evidence_version']=3
+        if any(o['kind']=='open_shop' for o in snapshot.get('options',[])):
+            snapshot['opening_stock']=opening_stock(snapshot)
+        if comparison:=wholesale_comparison(snapshot,self.visit_offers):
+            snapshot['wholesale_comparison']=comparison
         for item in (*snapshot.get('counter',[]),*snapshot.get('inventory',[])):
             ref=item.get('item_ref')
             if ref in self.modified_water:
@@ -328,8 +394,17 @@ class SkillRun:
                 unmatched+=1
                 continue
             deferred.append({'model_reason':self.redact(note.reason),'visible':item_evidence(visible),
-                             'prior_same_visit_offer':self.visit_offers.get(note.item_ref)})
-        return {'kind':'public_decision_summary','at':utc_now(),
+                             'prior_same_visit_offer':self.visit_offers.get(note.item_ref),
+                             **({'water_basis':note.water_basis} if note.water_basis else {})})
+        opening={}
+        if selected['kind']=='open_shop':
+            opening['opening_context']=opening_context(snapshot)
+            if decision.opening_plan is not None:
+                plan=decision.opening_plan.model_dump()
+                for field in ('priority_category','condition'):
+                    plan[field]=self.redact(plan[field])
+                opening['opening_plan']=plan
+        return {'kind':'public_decision_summary','at':utc_now(),**opening,
                 'model_summary':{'reason':self.redact(reason),'alternative':self.redact(decision.alternative),
                                  'uncertainty':self.redact(decision.uncertainty),'source_ids':allowed,
                                  'unmatched_source_count':len(decision.sources)-len(allowed),
@@ -362,6 +437,11 @@ class SkillRun:
                 return reject('run_frozen')
             if not self.match_lease(lease):
                 return reject('skill_lease_required')
+            nested=decision.reason if decision else None
+            if reason is None:
+                reason=nested
+            elif nested is not None and reason!=nested:
+                return self.deny('conflicting_public_reason',observation_id,option_id)
             if not isinstance(reason,str) or not reason.strip() or len(reason)>240:
                 return self.deny('invalid_public_reason',observation_id,option_id)
             if decision is None or not decision.alternative.strip() or not decision.uncertainty.strip():
@@ -378,6 +458,14 @@ class SkillRun:
                     'staging_gate':self.ticket[3]['staging_gate']}
             _,_,aliases,observed=self.ticket
             native_id=aliases[option_id]
+            if option_id.startswith('open_shop:') and not opening_plan_valid(observed,
+                    decision.opening_plan.model_dump() if decision.opening_plan else None):
+                return self.deny('opening_plan_required_or_invalid',observation_id,option_id)|{
+                    'next':'choose_from_current_observation','opening_stock':observed.get('opening_stock',[])}
+            if option_id.startswith('dismiss_guest:') and (missing:=missing_water_reviews(
+                    observed,[n.model_dump() for n in decision.deferred_items])):
+                return self.deny('supplier_water_review_required',observation_id,option_id)|{
+                    'next':'choose_from_current_observation','missing_item_refs':missing}
             self.last_consumed=observation_id
             self.ticket=None
             try:
@@ -401,6 +489,7 @@ class SkillRun:
                 audit.log('skill-intent',binding|{'decision':decision_record})
                 head=self.head(scope,audit)
                 head.preflight_kind=decision_record['observed']['selected']['kind']
+                head.preflight_item_ref=decision_record['observed']['selected'].get('item_ref')
                 snapshot,options=head.project(preflight=True)
                 chosen=self.visit_options(snapshot,options).get(native_id)
             except ERRORS:
@@ -430,6 +519,7 @@ class SkillRun:
                 audit.log('skill-outcome',result|{'at':utc_now()})
                 if result.get('status')=='verified' and result.get('kind')=='finish_night':
                     self.verified_nights+=1
+                    self.opening_protection=morning_opening_protection(result.get('after',{}))
                     if self.verified_nights==permit(self.root)['days']:
                         write(self.root/'skill-finished.json',result)
                 elif result.get('status')=='verified' and result.get('kind')=='buy_property':
@@ -476,6 +566,20 @@ class SkillRun:
                     self.scanner_binding=(chosen['args']['target_item_id'],chosen['args']['item_id'],ref)
                 elif kind=='close_scanner':
                     self.scanner_binding=None
+                elif kind=='inspect_merchandise':
+                    target,tool=(chosen['args'][k] for k in ('target_item_id','item_id'))
+                    visit=snapshot['customer']['visit_ref']
+                    if self.inspection_visit!=visit:
+                        self.inspection_memory.clear()
+                        self.inspection_visit=visit
+                    self.magnifier_binding=(target,tool,chosen['inspection_visit'],ref)
+                    self.inspection_memory[(visit,ref)]=result['after']['inspection']
+                elif kind in ('close_merchandise_inspection','confront_seller'):
+                    self.magnifier_binding=None
+                if kind in ('confront_seller','request_seller_discount'):
+                    # Either native mechanism may reprice this visit. Do not combine those old
+                    # single prices with a new batch price, even if the proposal was refused.
+                    self.visit_offers.clear()
                 elif kind=='open_phone':
                     self.phone_session=True
                 elif kind=='dial_contact':
@@ -504,37 +608,80 @@ class SkillRun:
         return any((self.root/name).exists() for name in ('STOP.json','skill-finished.json','skill-ending.json'))
 
 
-def make_server(settings,root=None):
+def reference_family(row):
+    sid=row.get('id','')
+    if row.get('kind')=='rule':
+        return 'rules'
+    if sid.startswith('price:'):
+        return 'prices'
+    if sid.startswith(('guide-v1.2:', 'pdf-v1.2:')):
+        return 'guide'
+    if sid.startswith(('api:', 'apibridge:')):
+        return 'api'
+    if sid.startswith('wiki:') or row.get('path'):
+        return 'wiki'
+    return 'other'
+
+
+def make_server(settings,root=None,*,rag=None):
     run=SkillRun(settings,root)
+    rag=Rag() if rag is None else rag
     server=FastMCP('Pawnshop DSH native skill',instructions=(
         'Local game API adapter, not an agent. Use the pawnshop skill in the current DSH conversation. '
-        'Lookup is reference only. Native tools need a separate local one-use grant. '
+        'Lookup is reference only; look up api:<kind> for the effect and limits of an action. '
+        'Native tools need a separate local one-use grant. '
         'Never repeat an action with an uncertain receipt.'))
 
     @server.tool(annotations=READ)
-    def lookup(query:str,kind:Literal['search','rules','section']='search',
-               topic:Literal['shift','restock','trade','night','buyout']='shift')->dict:
-        """按需查简中水商规则和本地 Wiki。返回资料和出处，不是现场报价。"""
-        if not query.strip() or len(query)>160:
+    def lookup(query:str,kind:Literal['search','rules','section','semantic']='search',
+               topic:Literal['shift','restock','trade','night','buyout']='shift',
+               scope:Literal['all','guide','api','wiki','rules','prices']='all')->dict:
+        """自行查离线资料：search 混合全文+语义；semantic 仅向量；section 查确切 ID；scope 可限攻略、接口、Wiki、规则或 prices（中英文物品名查基础价）。资料不是当前报价或操作。"""
+        if not query.strip() or len(query)>200:
             return {'status':'invalid_query','sources':[]}
+        query=query.strip()
+        retrieval={'mode':'exact' if kind=='section' else 'rules','lexical':'skipped','vector':'skipped'}
+        found=[]
+        matches=lambda rows: [r for r in rows if scope=='all' or reference_family(r)==scope]
         try:
-            data=lookup_sources({'op':'lookup','kind':kind,'query':query,'topic':topic},settings,run.game)
+            if kind!='semantic':
+                from field_knowledge import field_lookup
+                if scope in ('all','api'):
+                    found=lookup_native(kind,query)
+                if not found and scope in ('all','prices'):
+                    found=lookup_price(kind,query,scope)
+                if not found and kind in ('section','search'):
+                    found=matches(field_lookup('section',query,topic))
+                if found:
+                    retrieval['mode']='exact'
+            if not found and kind=='section':
+                found=rag.section(query,scope)
+            if not found and kind in ('search','semantic'):
+                found,retrieval=rag.search(query,scope=scope,semantic_only=kind=='semantic')
+            if not found and kind!='semantic':
+                data=lookup_sources({'op':'lookup','kind':kind,'query':query,'topic':topic},settings,run.game)
+                found=matches(data.get('sources',[]))
+                if kind=='search':
+                    retrieval.update(mode='legacy_lexical',lexical='legacy')
         except ERRORS:
-            return {'status':'reference_unavailable','sources':[]}
-        found=data.get('sources',[])[:4]
-        fields=('id','title','kind','excerpt','body','conditions','steps','verification','references','path','line_start','line_end')
-        sources=[{k:r[k] for k in fields if k in r} for r in found]
+            return {'status':'reference_unavailable','retrieval':retrieval,'sources':[]}
+        fields=('id','title','kind','excerpt','body','conditions','steps','verification','references','source','authority',
+                'page_start','page_end','bridge_operation','path','line_start','line_end','matched_by',
+                'name','english_name','base_value','currency')
+        sources=[{k:r[k] for k in fields if k in r} for r in found[:4]]
         run.remember_sources(sources)
-        return {'status':'reference' if sources else 'reference_no_match','sources':sources}
+        status=('reference' if sources else 'reference_unavailable' if kind=='semantic' and retrieval['vector']!='used'
+                else 'reference_no_match')
+        return {'status':status,'retrieval':retrieval,'sources':sources}
 
     @server.tool(annotations=CLAIM)
     def observe(lease:str|None=None,activation_code:str|None=None)->dict:
-        """读原版状态和单步选项。只有用户提供新档授权码时才用 activation_code 绑定；绑定不写游戏。"""
+        """读原版现场、单次票据、可用选项与每种动作的 action_help。仅在用户明确给新档授权码时绑定；绑定不写游戏。"""
         return run.observe(lease,activation_code)
 
     @server.tool(annotations=STEP)
-    def act(lease:str,observation_id:str,option_id:str,reason:str,decision:DecisionSummary|None=None)->dict:
-        """执行一项刚观察到的原版操作；填写一句公开理由及 decision（备选和未核实信息），无需提供内部思维。未知回执冻结。"""
+    def act(lease:str,observation_id:str,option_id:str,reason:str|None=None,decision:DecisionSummary|None=None)->dict:
+        """选最新观察返回的一个 option_id，核对它实际改变什么，提交公开理由 reason 与 decision 的备选/未知；reason 可放在 decision 内，不能给两份不同理由。详见 lookup 的 api:<kind>；未知回执冻结。"""
         return run.act(lease,observation_id,option_id,reason,decision)
 
     return server
@@ -569,6 +716,8 @@ def cli():
     parser=argparse.ArgumentParser(description=__doc__)
     commands=parser.add_subparsers(dest='command',required=True)
     serve=commands.add_parser('serve'); serve.add_argument('--config',required=True,type=Path); serve.add_argument('--live-root',type=Path)
+    serve.add_argument('--rag-index',type=Path,default=DEFAULT_INDEX)
+    serve.add_argument('--rag-model-cache',type=Path,default=DEFAULT_MODEL_CACHE)
     start=commands.add_parser('arm-new'); start.add_argument('--config',required=True,type=Path)
     start.add_argument('--root',required=True,type=Path); start.add_argument('--game',required=True,type=Path)
     start.add_argument('--confirm-named-test',action='store_true',required=True)
@@ -590,7 +739,9 @@ def cli():
             parser.exit(2,str(error)+'\n')
         print('Original main menu verified without changing the game.'); return
     if args.command=='serve':
-        make_server(settings,args.live_root.resolve() if args.live_root else None).run(transport='stdio'); return
+        rag=Rag(args.rag_index.resolve(),args.rag_model_cache.resolve())
+        rag.prepare_stdio_runtime()
+        make_server(settings,args.live_root.resolve() if args.live_root else None,rag=rag).run(transport='stdio'); return
     if not args.root.is_absolute() or not args.game.is_absolute():
         parser.error('absolute root and game paths required; start the game at the original main menu')
     root=args.root.resolve()

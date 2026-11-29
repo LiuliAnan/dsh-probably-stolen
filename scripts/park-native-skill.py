@@ -12,6 +12,48 @@ from pawnshop_mcp.settings import Settings
 DISPLAY_NOTICE='当日营业开始后放入展示柜的物品，要到第二天才会生效。请在开店前布置好展示柜。'
 
 
+def park_showcase_capacity(bridge,scope,root,report,verifier):
+    [unknown]=report['unknown_or_unlinked']
+    assert unknown['status']=='unknown_after_dispatch' and unknown['action']=='display_item'
+    pending=verifier['read'](root/'pending'/'intent.json')
+    rid=pending['dispatch_id']
+    assert rid==unknown['dispatch_id'] and rid.startswith('act-') and len(rid)==36 and all(c in '0123456789abcdef' for c in rid[4:])
+    assert pending['scope']==scope
+    audit=root/'skill-audit'/rid
+    single=verifier['single']
+    sent,receipt=(single(audit,k) for k in ('dispatch-intent','dispatch-receipt'))
+    assert single(audit,'skill-outcome')['status']=='unknown_after_dispatch'
+    assert not list(audit.glob('*-dispatch-effect.json'))
+    action=sent['args']; showcase=verifier['SHOWCASE']
+    assert showcase['capacity_rejection'](scope,sent,receipt,action)
+    assert unknown['decision']['observed']['selected']['item_ref']=='i-'+hashlib.sha256(action['item_id'].encode()).hexdigest()[:12]
+
+    def read(op,args=None,status='completed'):
+        reply=bridge.call(op,args or {},timeout=10)
+        assert reply['operation']==op and reply['session_id']==scope['session_id'] and reply['status']==status
+        return reply['data']
+
+    before=unknown['decision']['observed']
+    run=read('state.query',{'resource':'run','capture':'light'})
+    trade=read('trade.inspect'); ledger=read('shop.ledger'); display=read('showcase.inspect')
+    items=read('state.query',{'resource':'items','limit':2048})
+    assert run['complete'] is True and run['data']['day_counter']==before['day']
+    assert trade['store_state']==before['store_state'] and trade['customer_id'] is None and before['customer']['visit_ref'] is None
+    assert ledger['cash_reconciled'] is True and ledger['unexplained_cash_delta']==0 and ledger['actual_cash']==trade['cash']==before['cash']
+    assert items['complete'] is True and items['session_id']==scope['session_id']
+    [item]=[r for r in items['data'] if r['item_id']==action['item_id']]
+    assert item['container_id']==trade['containers']['stock'] and item['count']==1 and item['observation']['token']==action['item_token']
+    assert display['container_id']==action['container_id'] and display['container']['content_complete'] is True
+    assert action['item_id'] not in display['container']['members']
+    preview=read('items.move.preview',{k:v for k,v in action.items() if k!='action'},status='rejected')
+    assert preview==receipt['data']
+    assert Game.scope(bridge.heartbeat())==scope
+    with (root/'qa-exit-showcase-proof.json').open('x',encoding='utf-8') as f:
+        json.dump({'day':before['day'],'cash':trade['cash'],'slot':scope['slot_id'],
+                   'same_item_still_in_stock':True,'in_showcase':False,'cash_reconciled':True,
+                   'original_rejection_matches_read_only_preview':True,'old_pending_preserved':True},f,indent=2)
+
+
 def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument('config',type=Path)
@@ -22,6 +64,7 @@ def main():
     known.add_argument('--park-known-counter-occlusion',action='store_true',help='exit the stopped visit only after proving prior tablet occlusion prevented an exact single trade')
     known.add_argument('--park-known-strip-kit',action='store_true',help='exit an audited pre-opening round blocked only by the exact strip-kit close control')
     known.add_argument('--park-malformed-model-response',action='store_true',help='exit an audited DSH malformed-response stop without resuming the original shift')
+    known.add_argument('--park-known-showcase-capacity',action='store_true',help='exit an audited frozen QA slot after independently proving the exact pre-move capacity rejection')
     args=parser.parse_args()
     verifier=run_path(str(Path(__file__).with_name('verify-native-skill.py')))
     report=verifier['summarize'](args.work)
@@ -29,8 +72,15 @@ def main():
     permit=verifier['read'](root/'permit.json')
     scope=permit['scope']
     assert permit['name'].startswith('APIbridge-test-DSH-Skill-') and 1<=permit['days']<=7
-    assert report['slot']==scope['slot_id'] and not report['pending'] and not report['unknown_or_unlinked']
-    assert not report['tool_errors_by_kind']
+    assert report['slot']==scope['slot_id']
+    if not args.park_known_showcase_capacity:
+        assert not report['pending'] and not report['unknown_or_unlinked']
+    errors=report['tool_errors_by_kind']
+    # Only completed, reconciled mornings may park after verified read-only lookup timeouts
+    # or the exact old argument-validation error (before entering the MCP act handler).
+    safe_errors={'act':report['verified_pre_dispatch_schema_errors'],
+                 'lookup':report['retrieval_audit']['errors'].get('timeout',0)}
+    assert not errors or (report['finished'] and errors=={k:v for k,v in safe_errors.items() if v})
     review=None
     if args.park_known_display_notice:
         assert not report['finished'] and report['actions'][-1]['action']=='close_shop'
@@ -43,6 +93,9 @@ def main():
         assert sum(row['action']=='test_water_strip' for row in report['actions'])==1
         assert any(row.get('action')=='close_strip_kit' and row['code']=='option_changed_refresh' for row in report['no_dispatch'])
         review='strip_kit_close'
+    elif args.park_known_showcase_capacity:
+        assert not report['finished'] and report['pending']
+        review='showcase_capacity'
     elif args.park_malformed_model_response:
         assert not report['finished'] and report['actions'] and report['terminal_error_code']=='MALFORMED_RESPONSE'
         assert verifier['read'](args.work/'result.json')['resultKind']=='error'
@@ -61,6 +114,8 @@ def main():
         visible=bridge.call('state.query',{'resource':'texts'},timeout=10)['data']
         assert visible.get('complete') is True and any(row.get('source')=='currently_rendered_text' and
             row.get('text')==DISPLAY_NOTICE for row in visible['data'])
+    if review=='showcase_capacity':
+        park_showcase_capacity(bridge,scope,root,report,verifier)
     if review=='malformed_model_response':
         run=bridge.call('state.query',{'resource':'run','capture':'light'},timeout=10)['data']['data']
         ledger=bridge.call('shop.ledger',timeout=10)['data']

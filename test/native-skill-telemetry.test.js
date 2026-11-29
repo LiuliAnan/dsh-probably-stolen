@@ -27,6 +27,13 @@ test('bad native journal content produces an identifier, not any diagnostic data
 })
 
 
+test('a recognizable DSH middle clip requires external reconciliation, not a second action',()=>{
+  const payload='{\n  "status": "verified",\n\n[...]\n\n'+
+    '}\n\n(Omitted 1234 bytes. Full formatted result stored at: Z:/private/never-read.txt. Use read with offset/limit or grep this path to search within it.)'
+  assert.throws(()=>collectTelemetry(journal(payload),'session-x'),{message:'native_skill_journal_clipped_action'})
+  assert.throws(()=>collectTelemetry(journal(payload.replace('Omitted','changed')),'session-x'),{message:'native_skill_journal_invalid_json'})
+})
+
 test('malformed DSH reply is separated from native actions without printing provider details',()=>{
   const payload=JSON.stringify({status:'verified',kind:'close_trade',dispatch_id:'act-fake'})
   const error={type:'turn/end',data:{reason:{kind:'error',error:{code:'MALFORMED_RESPONSE',message:'PRIVATE'}}}}

@@ -10,6 +10,120 @@ REPORT=run_path(str(REPO/'scripts'/'verify-native-skill.py'))
 
 
 class SkillReview(unittest.TestCase):
+    def test_only_exact_legacy_argument_validation_counts_as_safe_for_parking(self):
+        fn=REPORT['legacy_nested_reason_validation_error']
+        lines=['Error: Error executing tool act: 2 validation errors for actArguments','reason',
+               '  Field required [type=missing, input_value=redacted]', '  Details','decision.reason',
+               '  Extra inputs are not permitted [type=extra_forbidden, input_value=redacted]','  Details']
+        args=json.dumps({'decision':{'reason':'公开摘要'}})
+        self.assertTrue(fn([{'type':'text','text':'\n'.join(lines)}],args))
+        self.assertFalse(fn([{'type':'text','text':'Error: Request timed out'}],args))
+        self.assertFalse(fn([{'type':'text','text':'\n'.join(lines)}],'{"reason":"already present"}'))
+
+    def test_guest_discovery_uses_first_settled_panel_of_the_same_visit(self):
+        fn=REPORT['guest_discoveries']
+        def snapshot(ref, greeted, ready, budget):
+            return {'customer':{'customer_name':'拾荒客','visit_ref':ref,'intent':'SELLNBUY','greeting_started':greeted},
+                    'readiness':{'negotiation_open':True,'wait_reason':ready},'speech':['我正在囤水。'],
+                    'negotiation':{'customer_budget':budget,'budget_evidence':'active_panel_explicit_budget_text'}}
+        obs={'obs-9':(snapshot('visit',False,'customer_arriving',None),5),
+             'obs-10':(snapshot('visit',True,'native_dialogue_and_scheduled_effects',999),6),
+             'obs-11':(snapshot('visit',True,'ready',149),7),
+             'obs-12':(snapshot('other',True,'ready',170),8)}
+        action={'action':'greet','observation_id':'obs-9','model_step':6}
+        first,other=fn(obs,[action])
+        self.assertEqual(first['greeting_basis'],'explicit_verified_greet')
+        self.assertIsNone(first['before']['current_native_budget'])
+        self.assertEqual(first['observation_after'],'obs-11')
+        self.assertEqual(first['after']['current_native_budget'],149)
+        self.assertEqual(other['greeting_basis'],'observed_visit_only')
+        self.assertEqual(action['guest_discovery'],first)
+
+    def test_low_water_treatment_is_not_grade_proof_or_other_bottle_cash(self):
+        fn=REPORT['supplier_water_cycles']
+        item={'item_ref':'ghost','owned':False,'count':1,'label':'瓶装水（标准）',
+              'visible_tooltip':'[水]\n750 ml / 750 ml','water_appearance':{'declared_label':'幽灵水'}}
+        obs={'obs-1':({'counter':[item]},1)}
+        purchase={'action':'buy_one','observation_id':'obs-1','item_ref':'ghost','price':25}
+        treatment={'action':'purify_water','item_ref':'ghost','hydra_treatment':{'durability_used':8,'grade_measured_by_this_action':False}}
+        other={'action':'sell_one','item_ref':'different','price':40}
+        sale={'action':'sell_one','item_ref':'ghost','price':40}
+        [cycle]=fn([purchase,treatment,other],obs)
+        self.assertIsNone(cycle['sold'])
+        self.assertEqual([x['durability_used'] for x in cycle['purified']],[8])
+        self.assertIs(cycle['purified'][0]['grade_measured_by_this_action'],False)
+        self.assertEqual(fn([purchase,treatment,sale],obs)[0]['sold'],40)
+        [mixed]=fn([purchase,treatment,{'action':'pour_water','item_ref':'different','target_ref':'ghost'},sale],obs)
+        self.assertIsNone(mixed['sold'])
+        self.assertEqual(mixed['contents_changed_by'],'pour_water')
+
+    def test_clipped_action_recovery_requires_both_fragments_and_bound_snapshot(self):
+        recover=REPORT['recover_clipped_action']
+        ref='act-'+'a'*32
+        outcome={'status':'verified','kind':'close_trade','receipt_id':'native'}
+        obs={'obs-2':{'long':'原版'*4000}}
+        full=outcome|{'dispatch_id':ref,'next':'use_new_observation','next_observation':{
+            'status':'observed','observation_id':'obs-2','snapshot':obs['obs-2']}}
+        formatted=json.dumps(full,ensure_ascii=False,indent=2)
+        head,tail=formatted[:1600],formatted[-1600:]
+        omitted=len(formatted.encode())-len(head.encode())-len(tail.encode())
+        footer=f'\n\n(Omitted {omitted} bytes. Full formatted result stored at: Z:/nonexistent/PRIVATE.txt. Use read with offset/limit or grep this path to search within it.)'
+        preview=head+'\n\n[...]\n\n'+tail+footer
+        with tempfile.TemporaryDirectory() as path:
+            root=Path(path); folder=root/ref; folder.mkdir()
+            file=folder/'00001-skill-outcome.json'
+            file.write_text(json.dumps(outcome|{'at':'timestamp'}),encoding='utf-8')
+            self.assertEqual(recover(preview,root,obs),full)
+            for damaged in (preview.replace('native','another',1),preview.replace(tail,tail.replace('原版','预测',1)),
+                            preview.replace(str(omitted),str(omitted+1))):
+                with self.assertRaises(AssertionError):
+                    recover(damaged,root,obs)
+            with self.assertRaises(KeyError):
+                recover(preview,root,{})
+            file.write_text(json.dumps(outcome|{'at':'timestamp','status':'unknown_after_dispatch'}),encoding='utf-8')
+            with self.assertRaises(AssertionError):
+                recover(preview,root,obs)
+
+    def test_showcase_review_keeps_blocked_items_and_same_instance_resales_distinct(self):
+        item={'item_ref':'bucket','showcase_placement':'native_blocked_for_current_layout'}
+        snap={'options':[], 'inventory':[item]}
+        def action(kind, ref, day, **extra):
+            return {'action':kind,'item_ref':ref,'decision':{'observed':{'day':day}}}|extra
+        actions=[action('buy_one','snack',1,price=15,item='snack'),
+                 action('display_item','unrelated',1),action('sell_one','unrelated',2,price=18),
+                 action('display_item','snack',2),action('sell_one','snack',2,price=20),
+                 action('buy_one','other',2,price=9,item='other snack'),action('display_item','other',2)]
+        review=REPORT['showcase_checks']([(snap,1),(snap,2)],actions)
+        self.assertEqual(review['distinct_instances_with_native_blocked_placement'],1)
+        self.assertEqual(review['verified_stock_moves'],3)
+        self.assertEqual(review['same_instance_purchase_display_without_sale_receipt'],[
+            {'item_ref':'other','item':'other snack','paid':9,'bought_day':2,'displayed_day':2}])
+        self.assertEqual(review['same_instance_purchase_display_resale'],[
+            {'item_ref':'snack','item':'snack','paid':15,'received':20,'bought_day':1,'displayed_day':2,'sold_day':2}])
+        with self.assertRaisesRegex(AssertionError,'blocked instance'):
+            REPORT['showcase_checks']([(snap|{'options':[{'kind':'display_item','item_ref':'bucket'}]},1)],[])
+
+    def test_opening_plan_realization_requires_a_later_same_item_sale(self):
+        ref='old-snack'
+        plan={'priority_category':'食品','item_ref':ref,'timing':'today_display'}
+        opening={'tracked_purchases':[{'item_ref':ref,'label':'零食','verified_purchase_cost':15}]}
+        prior={'action':'sell_one','item_ref':ref,'price':20,'decision':{'observed':{'day':1}}}
+        planned={'action':'open_shop','decision':{'observed':{'day':2},'opening_plan':plan,'opening_context':opening}}
+        other=prior|{'item_ref':'different-snack'}
+        check=REPORT['opening_plan_checks']
+        self.assertIsNone(check([prior,planned,other])[0]['received'])
+        success=check([planned,other,prior|{'price':17,'decision':{'observed':{'day':3}}}])[0]
+        self.assertEqual((success['day'],success['paid'],success['received'],success['sold_day']),(2,15,17,3))
+
+    def test_unmeasured_high_grade_purchase_flags_explicit_label_not_proven_actual_grade(self):
+        buy={'action':'buy_one','item_ref':'bottle','price':50}
+        def row(label, measured):
+            return buy|{'decision':{'observed':{'day':2,'item':{
+                'declared_grade':label,'same_batch_sample_available':measured}}}}
+        review=REPORT['unmeasured_high_grade_purchases']([
+            buy,row('基础水',False),row('优质水',True),row('优质水',False)])
+        self.assertEqual(review,[{'item_ref':'bottle','declared_grade':'优质水','price':50,'day':2}])
+
     def test_only_the_same_item_can_realize_margin(self):
         events=[{'action':'buy_one','item_ref':'i-1','item':'同款水','price':35},
                 {'action':'buy_one','item_ref':'i-2','item':'同款水','price':35},
@@ -73,6 +187,17 @@ class SkillReview(unittest.TestCase):
         self.assertEqual(check([strip,batch,end],[])['seller_strips'][0]['later_purchase'],'buy_wholesale')
         self.assertEqual(check([row('buy_one',6,'i-supplier'),strip | {'strip_target_is_seller_goods':False}],
                                [quote(5,'i-supplier',owned=False)])['seller_strips'],[])
+
+    def test_buyer_strip_before_other_bottles_quote_is_not_backfilled(self):
+        visit='v-buyer'
+        sample={'action':'test_water_strip','item_ref':'second','visit_ref':visit,'model_step':5,
+                'decision':{'observed':{'customer':{'intent':'BUY'}}}}
+        sale={'action':'sell_one','item_ref':'second','visit_ref':visit,'model_step':10,'price':40}
+        def quote(step,ref):
+            return ({'customer':{'visit_ref':visit},'readiness':{'negotiation_open':True},'counter':[
+                {'item_ref':ref,'owned':True,'quote_state':'native_single_quote','offer':40}]},step)
+        out=REPORT['negotiation_checks']([sample,sale],[quote(4,'first'),quote(6,'second')])['buyer_strips']
+        self.assertEqual(out,[{'visit_ref':visit,'item_ref':'second','quoted_before_strip':None,'later_sale':40}])
 
     def test_obscured_single_quote_in_review_requires_native_exact_count(self):
         check=REPORT['obscured_single_quote']

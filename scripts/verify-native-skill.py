@@ -16,6 +16,10 @@ PREFIX = 'mcp__pawnshop__'
 BUDGET_BLOCKED_ITEM=run_path(str(REPO/'bridge'/'trade_evidence.py'))['budget_blocked_item']
 
 
+SHOWCASE=run_path(str(REPO/'bridge'/'showcase_evidence.py'))
+DECISION=run_path(str(REPO/'bridge'/'decision_evidence.py'))
+
+
 def read(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))
 
@@ -39,7 +43,7 @@ def public_text(text, credentials):
 
 def visible_item(item):
     look=item.get('water_appearance',{})
-    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state','price_evidence','verified_purchase_cost','quoted_less_purchase_cost') if k in item}|{
+    return {k:item[k] for k in ('item_ref','label','owned','side','count','quote_state','price_evidence','verified_purchase_cost','quoted_less_purchase_cost','visible_trade_evidence') if k in item}|{
         'native_offer':item.get('offer') if item.get('quote_state')=='native_single_quote' else None,'declared_grade':look.get('declared_label'),
         'appearance':look.get('assessment') if look.get('available') else None,
         'same_batch_sample_available':item.get('water_memory',{}).get('available') is True,
@@ -51,8 +55,11 @@ def check_decision(record, args, snap, option, returned_sources, previous_offers
     assert record['kind']=='public_decision_summary'
     assert isinstance(record['at'],str)
     note,model=record['model_summary'],args['decision']
+    reason=args.get('reason')
+    nested=model.get('reason')
+    assert reason is None or nested is None or reason==nested
     for field in ('reason','alternative','uncertainty'):
-        assert note[field]==public_text(args[field] if field=='reason' else model[field],credentials)
+        assert note[field]==public_text((reason if reason is not None else nested) if field=='reason' else model[field],credentials)
     sources=model.get('sources') or []
     assert note['source_ids']==list(dict.fromkeys(x for x in sources if x in returned_sources))
     assert note['unmatched_source_count']==len(sources)-len(note['source_ids'])
@@ -62,7 +69,8 @@ def check_decision(record, args, snap, option, returned_sources, previous_offers
         ref=entry['item_ref']; item=counter.get(ref)
         if item and item.get('owned') is False:
             deferred.append({'model_reason':public_text(entry['reason'],credentials),'visible':visible_item(item),
-                             'prior_same_visit_offer':previous_offers.get(ref)})
+                             'prior_same_visit_offer':previous_offers.get(ref),
+                             **({'water_basis':entry['water_basis']} if entry.get('water_basis') else {})})
     assert note['deferred_items']==deferred
     assert note['unmatched_item_count']==len(model.get('deferred_items') or [])-len(deferred)
     customer=snap['customer']; ref=option.get('item_ref')
@@ -76,7 +84,22 @@ def check_decision(record, args, snap, option, returned_sources, previous_offers
               'available_actions':dict(Counter(o['kind'] for o in snap['options']))}
     assert evidence==record['observed'], 'decision evidence differs from the observed game state'
     # Never include tool arguments, authorizations, unknown audit fields or private thinking in the report.
-    return {'at':record['at'],'model_summary':{k:note[k] for k in (
+    opening={}
+    if option['kind']=='open_shop' and snap.get('decision_evidence_version') in (2,3):
+        assert record['opening_context']==DECISION['opening_context'](snap)
+        opening['opening_context']=record['opening_context']
+        plan=model.get('opening_plan')
+        assert DECISION['opening_plan_valid'](snap,plan)
+        if plan is not None:
+            plan=dict(plan)
+            plan.setdefault('target_day',None)
+            for field in ('priority_category','condition'):
+                plan[field]=public_text(plan[field],credentials)
+            assert record['opening_plan']==plan
+            opening['opening_plan']=plan
+        else:
+            assert 'opening_plan' not in record
+    return {'at':record['at'],**opening,'model_summary':{k:note[k] for k in (
         'reason','alternative','uncertainty','source_ids','unmatched_source_count','unmatched_item_count','deferred_items')},
         'observed':evidence}
 
@@ -185,7 +208,7 @@ def water_memory_matches(row, tool, target, sample):
 
 def negotiation_checks(actions, observations):
     """Classify receipt-linked examples, not model claims about why it traded."""
-    seller_strips, buyer_splits, split_sales = [], [], []
+    seller_strips, buyer_strips, buyer_splits, split_sales = [], [], [], []
     refusals, by_observation = {}, {}
     for snap, step in observations:
         negotiation=snap.get('negotiation',{})
@@ -228,6 +251,13 @@ def negotiation_checks(actions, observations):
         same_visit = [later for later in actions[index + 1:] if later.get('visit_ref') == visit]
         if row['action'] == 'test_water_strip':
             if row.get('strip_target_is_seller_goods') is not True:
+                visitor = row.get('decision', {}).get('observed', {}).get('customer', {})
+                if visitor.get('intent') in ('BUY','SELLNBUY'):
+                    price, _, evidence = prior_quote(row, ref, owned=True)
+                    sale = next((r for r in same_visit if r['action']=='sell_one' and r.get('item_ref')==ref), None)
+                    buyer_strips.append({'visit_ref':visit,'item_ref':ref,
+                        'quoted_before_strip':price if evidence=='native_single_quote' else None,
+                        'later_sale':sale['price'] if sale else None})
                 continue  # Do not count testing owned stock, even at the seller's counter.
             price, _, _ = prior_quote(row, ref, owned=False)
             purchase = next((later for later in same_visit if
@@ -258,7 +288,7 @@ def negotiation_checks(actions, observations):
             if (type(budget) is int and type(price) is int and budget<price and
                     negotiation.get('budget_evidence') in ('native_business_label','active_panel_explicit_budget_text')):
                 buyer_splits.append(split | {'source_quote':price,'budget_at_source_quote':budget,'source_price_kind':source})
-    return {'budget_refusals':list(refusals.values()),'seller_strips':seller_strips,'over_budget_splits':buyer_splits,
+    return {'budget_refusals':list(refusals.values()),'seller_strips':seller_strips,'buyer_strips':buyer_strips,'over_budget_splits':buyer_splits,
             'same_visit_split_sales':split_sales}
 
 
@@ -383,6 +413,26 @@ def infrastructure_evidence(entry, native, receipt, observation, option, after, 
         entry['device_night_evidence']=after['device_night_evidence']
 
 
+def recover_clipped_action(text, audit_root, observation_audit):
+    """DSH may save a middle-clipped display. Never follow the footer's filesystem path."""
+    marker='\n\n[...]\n\n'
+    head,sep,remainder=text.partition(marker)
+    assert sep and head.startswith('{\n') and len(head)>=1000, 'unrecognized clipped action'
+    end=re.fullmatch(r'(?s)(.*)\n\n\(Omitted ([1-9][0-9]{0,7}) bytes\. Full formatted result stored at: [^\r\n]+\. Use read with offset[^\r\n]+ or grep this path to search within it\.\)',remainder)
+    assert end, 'missing known DSH clipping footer'
+    tail,omitted=end.groups()
+    dispatch,=re.findall(r'^  "dispatch_id": "(act-[a-f0-9]{32})",$',head,re.M)
+    obs_id,=re.findall(r'^    "observation_id": "(obs-[1-9][0-9]{0,9})",$',head,re.M)
+    outcome=single(audit_root/dispatch,'skill-outcome')
+    assert outcome['status']=='verified' and isinstance(outcome.pop('at'),str)
+    full=outcome|{'dispatch_id':dispatch,'next':'use_new_observation','next_observation':{
+        'status':'observed','observation_id':obs_id,'snapshot':observation_audit[obs_id]}}
+    formatted=json.dumps(full,ensure_ascii=False,indent=2)
+    assert formatted.startswith(head) and formatted.endswith(tail) and len(tail)>=1000, 'retained result fragments diverge from local audit'
+    assert len(formatted.encode())-len(head.encode())-len(tail.encode())==int(omitted), 'clipped byte count differs from local audit'
+    return full
+
+
 def logical_journal(events):
     """DSH histories append pruning metadata plus display replacements, not second executions."""
     prior={}; replacements=0; keep=[]; previous=None
@@ -406,6 +456,253 @@ def logical_journal(events):
     return keep,replacements
 
 
+def unmeasured_high_grade_purchases(actions):
+    rows=[]
+    for row in actions:
+        if row['action']!='buy_one':
+            continue
+        item=row.get('decision',{}).get('observed',{}).get('item') or {}
+        if (item.get('declared_grade') in ('优质水','纯水') and item.get('same_batch_sample_available') is False):
+            rows.append({'item_ref':row['item_ref'],'declared_grade':item['declared_grade'],'price':row['price'],
+                         'day':row['decision']['observed']['day']})
+    return rows
+
+
+def showcase_checks(observations, actions):
+    blocked=set()
+    for snap,_ in observations:
+        offers={o.get('item_ref') for o in snap['options'] if o['kind']=='display_item'}
+        for item in snap.get('inventory',[]):
+            if item.get('showcase_placement')=='native_blocked_for_current_layout':
+                ref=item['item_ref']
+                assert ref not in offers, 'a known blocked instance was offered for showcase stocking'
+                blocked.add(ref)
+    purchases={}; displayed={}; chains=[]
+    def day(row):
+        return row.get('decision',{}).get('observed',{}).get('day')
+    for row in actions:
+        action=row['action']; ref=row.get('item_ref')
+        if action=='buy_one':
+            purchases[ref]=row
+        elif action=='display_item' and ref in purchases:
+            displayed[ref]=row
+        elif action=='sell_one':
+            buy,show=purchases.pop(ref,None),displayed.pop(ref,None)
+            if buy is not None and show is not None:
+                chains.append({'item_ref':ref,'item':buy.get('item'),'paid':buy['price'],'received':row['price'],
+                               'bought_day':day(buy),'displayed_day':day(show),'sold_day':day(row)})
+    unsold=[{'item_ref':ref,'item':purchases[ref].get('item'),'paid':purchases[ref]['price'],
+             'bought_day':day(purchases[ref]),'displayed_day':day(show)} for ref,show in displayed.items()]
+    return {'distinct_instances_with_native_blocked_placement':len(blocked),
+            'verified_stock_moves':sum(r['action']=='display_item' for r in actions),
+            'same_instance_purchase_display_resale':chains,
+            'same_instance_purchase_display_without_sale_receipt':unsold}
+
+
+def opening_plan_checks(actions):
+    """An adopted pre-opening plan is not a sale or proof of generated clientele."""
+    plans=[]
+    for index,row in enumerate(actions):
+        d=row.get('decision',{})
+        if row['action']!='open_shop' or not (plan:=d.get('opening_plan')):
+            continue
+        ref=plan['item_ref']
+        target=next(i for i in d['opening_context']['tracked_purchases'] if i['item_ref']==ref)
+        sale=next((r for r in actions[index+1:] if r['action']=='sell_one' and r.get('item_ref')==ref),None)
+        plans.append({'day':d['observed']['day'],'item_ref':ref,'item':target['label'],
+                      'priority_category':plan['priority_category'],'timing':plan['timing'],
+                      'paid':target.get('verified_purchase_cost'),
+                      **{k:target[k] for k in ('paid_for_whole_lot','cash_already_recovered') if k in target},
+                      'received':sale['price'] if sale is not None else None,
+                      'sold_day':sale['decision']['observed']['day'] if sale is not None else None})
+    return plans
+
+
+def guest_discoveries(observations, actions):
+    """Keep observed first contact distinct from a verified explicit greeting."""
+    first_greets={}
+    for action in actions:
+        if action['action']!='greet' or not (before:=observations.get(action.get('observation_id'))):
+            continue
+        customer=before[0]['customer']
+        if (visit:=customer.get('visit_ref')) and not customer.get('greeting_started'):
+            first_greets.setdefault(visit,action)
+    discoveries={}
+    for obs,(snap,step) in observations.items():
+        customer=snap['customer']
+        if not (visit:=customer.get('visit_ref')):
+            continue
+        facts=DECISION['guest_evidence'](snap)
+        greet=first_greets.get(visit)
+        if greet and obs==greet['observation_id']:
+            discoveries.pop(visit,None)  # Use the exact pre-dispatch view when observable.
+        row=discoveries.setdefault(visit,{'visit_ref':visit,'observation_before':obs,
+            'customer':customer.get('customer_name'),'before':facts,'after':None,'observation_after':None,
+            'visible_speech':[],'greeting_basis':'explicit_verified_greet' if greet else 'observed_visit_only'})
+        if row['after'] is None and facts['native_panel_settled'] and (not greet or step>=greet['model_step']):
+            row.update(after=facts,observation_after=obs,visible_speech=snap.get('speech',[])[:6])
+    for visit,greet in first_greets.items():
+        greet['guest_discovery']=discoveries[visit]
+    return list(discoveries.values())
+
+
+def hydra_sales(actions):
+    """Exact stock-to-sale link, whether the input was bought or already in stock."""
+    batches={}
+    treatments=[]
+    for action in actions:
+        kind,ref=action['action'],action.get('item_ref')
+        if kind=='purify_water' and 'hydra_treatment' in action:
+            item=action.get('decision',{}).get('observed',{}).get('item') or {}
+            row={'item_ref':ref,'input_label_only':item.get('declared_grade'),
+                 **action['hydra_treatment'],'same_item_sale':None,'sold_label_only':None}
+            batches[ref]=row
+            treatments.append(row)
+        elif kind in ('pour_water','fill_water','drain_water','load_device','buy_one','buy_wholesale'):
+            replaced={ref,action.get('target_ref')}
+            if kind=='buy_wholesale':
+                replaced.update(i['item_ref'] for i in action['lot_members'])
+            for changed in replaced:
+                batches.pop(changed,None)
+        elif kind=='sell_one' and ref in batches:
+            batches.pop(ref).update(same_item_sale=action['price'],sold_label_only=action.get('water_label'))
+    return treatments
+
+
+def supplier_water_cycles(actions, observations):
+    """Follow exact bought instances, ending attribution when their contents or lot change."""
+    tracked={}
+    receipts=[]
+    for action in actions:
+        kind=action['action']; ref=action.get('item_ref')
+        snap=observations.get(action.get('observation_id'),({},None))[0]
+        if kind in ('buy_one','buy_wholesale'):
+            water=DECISION['supplier_water_candidates'](snap) or {}
+            bought={ref} if kind=='buy_one' else {i['item_ref'] for i in action['lot_members']}
+            for item in water.get('candidates',[]):
+                if item['item_ref'] not in bought:
+                    continue
+                row={'item_ref':item['item_ref'],'original_label':item['declared_label_only'],
+                     'purchase_measurement':item['same_batch_reading'],'volume_ml':item['volume_ml'],
+                     'individual_paid':action['price'] if kind=='buy_one' else None,
+                     'lot_paid':action['price'] if kind=='buy_wholesale' else None,
+                     'purified':[],'sold':None,'contents_changed_by':None}
+                tracked[row['item_ref']]=row
+                receipts.append(row)
+        elif kind in ('pour_water','fill_water','drain_water','load_device'):
+            for changed in {ref,action.get('target_ref')}&set(tracked):
+                tracked.pop(changed)['contents_changed_by']=kind
+        elif kind=='purify_water' and ref in tracked and 'hydra_treatment' in action:
+            tracked[ref]['purified'].append(action['hydra_treatment'])
+        elif kind=='sell_one' and ref in tracked:
+            tracked.pop(ref)['sold']=action['price']
+    return receipts
+
+
+def supplier_quote_coverage(observations, actions):
+    """Per visit and instance. A batch total or later customer's quote does not count."""
+    items = {}
+    wholesale_panels={}
+    for snap,_ in observations:
+        customer = snap['customer']
+        visit = customer.get('visit_ref')
+        if not visit or customer.get('intent') not in ('SELL', 'SELLNBUY'):
+            continue
+        total=(snap.get('negotiation') or {}).get('wholesale_total')
+        if snap.get('readiness',{}).get('negotiation_open') is True and type(total) is int and total>=0:
+            wholesale_panels.setdefault(visit,set()).add(total)
+        for item in snap.get('counter', []):
+            ref = item.get('item_ref')
+            if not ref or item.get('owned') is not False:
+                continue
+            entry = items.setdefault((visit,ref), {'visit_ref':visit,'item_ref':ref,'label':item['label'],
+                'day':snap['day'],'customer':customer.get('customer_name'),'native_quotes':[],
+                'buy_one':None,'bought_in_lot':False})
+            q = item.get('offer')
+            if item.get('quote_state')=='native_single_quote' and type(q) is int and q>=0 and q not in entry['native_quotes']:
+                entry['native_quotes'].append(q)
+    for action in actions:
+        visit = action.get('visit_ref')
+        if action['action']=='buy_one':
+            if entry:=items.get((visit,action.get('item_ref'))):
+                entry['buy_one']=action['price']
+        elif action['action']=='buy_wholesale':
+            for member in action['lot_members']:
+                if entry:=items.get((visit,member['item_ref'])):
+                    entry['bought_in_lot']=True
+    for (visit,_),entry in items.items():
+        entry['visit_panel_wholesale_totals']=sorted(wholesale_panels.get(visit,()))
+    return list(items.values())
+
+
+class RetrievalAudit:
+    """Public projection of original lookup results, not display previews or model narration."""
+
+    def __init__(self):
+        self.results = []
+        self.errors = Counter()
+        self._vector_matches = {}
+        self._actions = []
+
+    def record_error(self, content):
+        text = next((block.get('text') for block in (content or []) if block.get('type')=='text'), None)
+        self.errors['timeout' if text=='Error: Request timed out' else 'other'] += 1
+
+    def record(self, out, seq):
+        retrieval = out.get('retrieval') or {}
+        mode = retrieval.get('mode')
+        if mode not in ('exact', 'rules', 'semantic', 'hybrid', 'lexical', 'legacy_lexical', 'unavailable'):
+            mode = 'not_reported'
+        vector = retrieval.get('vector')
+        if vector not in ('skipped', 'index_missing', 'unavailable', 'used'):
+            vector = 'not_reported'
+        matches = []
+        if out.get('status') == 'reference' and mode in ('hybrid', 'semantic') and vector == 'used':
+            matches = list(dict.fromkeys(row['id'] for row in out.get('sources', [])
+                                        if isinstance(row.get('id'), str) and re.fullmatch(r'[\w.:/-]{1,200}', row['id'])
+                                        and 'vector' in (row.get('matched_by') or ())))
+            for source in matches:
+                self._vector_matches.setdefault(source, []).append((seq, len(self.results)+1))
+        self.results.append({'mode':mode,'vector':vector,'vector_source_ids':matches})
+
+    def link_verified(self, action, call_seq):
+        ids = action.get('decision', {}).get('model_summary', {}).get('source_ids', [])
+        matches = [
+            {'source_id':source,'lookup':match}
+            for source in ids
+            if (match:=next((index for seq,index in reversed(self._vector_matches.get(source, ()))
+                             if seq<call_seq), None)) is not None
+        ]
+        if matches:
+            self._actions.append({'action':action['action'],'dispatch_id':action['dispatch_id'],'sources':matches})
+
+    def summary(self):
+        return {'modes':dict(Counter(row['mode'] for row in self.results)),
+                'errors':dict(self.errors),
+                'vector_searches':sum(row['vector']=='used' for row in self.results),
+                'searches_with_vector_matches':sum(bool(row['vector_source_ids']) for row in self.results),
+                'semantic_searches_with_vector_matches':sum(row['mode']=='semantic' and bool(row['vector_source_ids'])
+                                                            for row in self.results),
+                'results':self.results,'verified_actions_citing_vector_sources':self._actions}
+
+
+def legacy_nested_reason_validation_error(content, raw_args):
+    """A known old schema error occurred before the MCP handler, not after dispatch."""
+    try:
+        args=json.loads(raw_args)
+    except (ValueError,TypeError):
+        return False
+    if not isinstance(args,dict) or 'reason' in args or not isinstance(args.get('decision'),dict):
+        return False
+    if not isinstance(args['decision'].get('reason'),str):
+        return False
+    message=next((b.get('text','') for b in (content or []) if b.get('type')=='text'),'')
+    lines=message.splitlines()
+    return (len(lines)==7 and lines[0]=='Error: Error executing tool act: 2 validation errors for actArguments' and
+            lines[1]=='reason' and lines[2].lstrip().startswith('Field required [type=missing,') and
+            lines[4]=='decision.reason' and lines[5].lstrip().startswith('Extra inputs are not permitted [type=extra_forbidden,'))
+
+
 def summarize(work):
     run = read(work/'result.json')
     control = work/'control'
@@ -419,9 +716,14 @@ def summarize(work):
     journal, = (work/'sessions').glob('**/*.jsonl')
     events = [json.loads(line) for line in journal.read_text(encoding='utf-8').splitlines() if line]
     events,compacted_results=logical_journal(events)
-    recovered_telemetry=run.get('telemetryError')=='native_skill_journal_duplicate_result'
+    telemetry_error=run.get('telemetryError')
+    clipped_telemetry=telemetry_error in ('native_skill_journal_clipped_action','native_skill_journal_invalid_json')
+    duplicate_telemetry=telemetry_error=='native_skill_journal_duplicate_result'
+    recovered_telemetry=clipped_telemetry or duplicate_telemetry
     if recovered_telemetry:
-        assert compacted_results and not run.get('actions') and run['otherTools']==0
+        assert not run.get('actions') and run['otherTools']==0
+        if duplicate_telemetry:
+            assert compacted_results
     elif 'compactedResults' in run:
         assert run['compactedResults']==compacted_results
     assert events[0]['id']==run['sessionId'] and events[0]['delegationDepth']==0
@@ -435,7 +737,9 @@ def summarize(work):
         assert run['terminalErrorCode']==terminal_error
     model = read(REPO/'reference'/'model-route.json')
     blocks = {}
-    for event in events:
+    call_sequences = {}
+    retrieval_audit = RetrievalAudit()
+    for journal_order,event in enumerate(events):
         if event['type']!='assistant/message':
             continue
         msg=event['data']['message']
@@ -444,6 +748,7 @@ def summarize(work):
             if block.get('name') in {PREFIX+n for n in ('lookup','observe','act')}:
                 assert block['id'] not in blocks
                 blocks[block['id']]=(block['name'],block['arguments'])
+                call_sequences[block['id']]=journal_order
             elif recovered_telemetry:
                 assert 'name' not in block or 'id' not in block, 'unexpected tool in recovery journal'
     claim_path=control/'skill-claim.json'
@@ -465,6 +770,7 @@ def summarize(work):
     not_executed=[]
     unknown=[]
     tool_errors=Counter()
+    confirmed_pre_dispatch_schema_errors=0
     timeline=[]
     supplier_lots={}
     checked=[]
@@ -472,6 +778,7 @@ def summarize(work):
     embedded_observations=0
     embedded_ids=set()
     used_embedded_ids=set()
+    recovered_clipped_actions=0
     journal_actions=[]
     purchase_costs={}
     strip_evidence=[]
@@ -484,6 +791,12 @@ def summarize(work):
         current=out['observation_id']
         assert snap==observation_audit[current], 'journal and local observation diverged'
         observations[current]=(snap,step)
+        if protection:=snap.get('night',{}).get('opening_protection'):
+            assert protection.get('source')=='verified_native_morning_report' and protection['report_day']==snap['day']
+            previous,=(r for r in checked if r['action']=='finish_night' and r['day']==snap['day'])
+            remaining,=(int(m[1]) for text in previous['night_report']
+                       if (m:=re.fullmatch(r'-?新开张的店铺暂时不会遭贼，保护期还剩([0-9]{1,2})晚。',text.strip())))
+            assert protection['remaining_nights']==remaining
         if 'working_capital' in snap:
             expected={'verified_unsold_items':len(purchase_costs),'cash_tied_in_verified_purchases':sum(purchase_costs.values())}
             if wholesale_lots:
@@ -494,6 +807,16 @@ def summarize(work):
                 expected['combined_unrecovered_cash']=sum(purchase_costs.values())+sum(
                     max(0,r['paid']-r['received']) for r in wholesale_lots if r['remaining'])
             assert snap['working_capital']==expected
+        if snap.get('decision_evidence_version') in (2,3):
+            for item in (*snap.get('counter',[]),*snap.get('water_lab',{}).get('candidates',[])):
+                facts=DECISION['visible_trade_evidence'](item)
+                assert item.get('visible_trade_evidence')==(facts if any(v is not None for v in facts.values()) else None)
+            if any(o['kind']=='open_shop' for o in snap['options']):
+                assert snap['opening_stock']==DECISION['opening_stock'](snap)
+        if snap.get('guest_and_water_evidence_version')==1:
+            assert snap.get('guest_evidence')==DECISION['guest_evidence'](snap)
+            expected_water=DECISION['supplier_water_candidates'](snap) if snap['customer'].get('intent') in ('SELL','SELLNBUY') else None
+            assert snap.get('supplier_water')==expected_water
         if embedded:
             embedded_observations+=1
             embedded_ids.add(current)
@@ -504,6 +827,8 @@ def summarize(work):
         for item in snap.get('counter',[]):
             if active and item.get('item_ref') and item.get('quote_state')=='native_single_quote' and type(item.get('offer')) is int:
                 last_offers[item['item_ref']]=item['offer']
+        if snap.get('decision_evidence_version')==3:
+            assert snap.get('wholesale_comparison')==DECISION['wholesale_comparison'](snap,last_offers)
         for item in snap.get('counter',[]):
             ref=item.get('item_ref')
             if 'price_evidence' in item:
@@ -515,6 +840,11 @@ def summarize(work):
                 expected=purchase_costs.get(ref) if item.get('owned') is True else None
                 assert item.get('verified_purchase_cost')==expected
                 assert item.get('quoted_less_purchase_cost')==(live-expected if live is not None and expected is not None and not item.get('water_processed_since_basis') else None)
+        for item in snap.get('water_lab',{}).get('candidates',[]):
+            if item.get('owned') is False and 'price_evidence' in item:
+                prior=last_offers.get(item.get('item_ref'))
+                assert item['price_evidence']=={'state':'prior_only' if prior is not None else 'unquoted',
+                    'current_native_price':None,'last_seen_same_visit_price':prior}
         for item in snap.get('inventory',[]):
             if 'verified_purchase_cost' in item:
                 assert item['verified_purchase_cost']==purchase_costs.get(item.get('item_ref'))
@@ -541,7 +871,7 @@ def summarize(work):
         record_observation(nxt,step,embedded=True)
         entry['next_observation_id']=current
 
-    for event in events:
+    for journal_order,event in enumerate(events):
         if event['type']!='tool/result':
             continue
         data=event['data']; msg=data['message']; cid=msg['toolCallId']
@@ -551,15 +881,24 @@ def summarize(work):
             continue
         if msg.get('isError'):
             tool_errors[tool.rsplit('__',1)[-1]]+=1
+            if tool==PREFIX+'lookup':
+                retrieval_audit.record_error(msg.get('content'))
             if tool==PREFIX+'act':
+                confirmed_pre_dispatch_schema_errors+=legacy_nested_reason_validation_error(msg.get('content'),raw_args)
                 journal_actions.append({'status':'tool_error'})
             continue
         try:
             out=json.loads(msg['content'][0]['text'])
         except (IndexError,KeyError,ValueError):
-            continue
-        if tool==PREFIX+'lookup' and out.get('status')=='reference':
-            actual_sources.update(x['id'] for x in out.get('sources',[]) if isinstance(x.get('id'),str))
+            if tool!=PREFIX+'act':
+                continue
+            assert clipped_telemetry, 'invalid durable game action result'
+            out=recover_clipped_action(msg['content'][0]['text'],control/'skill-audit',observation_audit)
+            recovered_clipped_actions+=1
+        if tool==PREFIX+'lookup':
+            retrieval_audit.record(out,journal_order)
+            if out.get('status')=='reference':
+                actual_sources.update(x['id'] for x in out.get('sources',[]) if isinstance(x.get('id'),str))
             continue
         if tool==PREFIX+'observe' and out.get('status')=='authorized':
             activation=json.loads(raw_args).get('activation_code')
@@ -587,7 +926,9 @@ def summarize(work):
             assert step<data['step']
             entry.update({'dispatch_id':dispatch,'observation_id':current,'option_id':opt['option_id'],
                           'action':opt['kind']})
-            if opt['kind'] in ('buy_one','sell_one') and 'working_capital' in snap:
+            if opt['kind']=='finish_night' and snap.get('night',{}).get('opening_protection'):
+                entry['opening_protection_before']=snap['night']['opening_protection']
+            if opt['kind'] in ('buy_one','sell_one','buy_wholesale') and 'working_capital' in snap:
                 entry['working_capital_before']=snap['working_capital']
             if 'decision' in binding:
                 entry['decision']=check_decision(binding['decision'],args,snap,opt,actual_sources,last_offers,
@@ -608,6 +949,17 @@ def summarize(work):
                 entry.setdefault('option_id',attempt_option)
             if entry['code']=='option_not_observed_copy_latest' and attempted==current and current in observations:
                 assert not any(o['option_id']==attempt_option for o in observations[current][0]['options'])
+            if entry['code']=='opening_plan_required_or_invalid':
+                assert not dispatch and attempted==current and attempted in observations
+                snap=observations[attempted][0]
+                assert any(o['option_id']==attempt_option and o['kind']=='open_shop' for o in snap['options'])
+                assert not DECISION['opening_plan_valid'](snap,args['decision'].get('opening_plan'))
+                assert out['opening_stock']==snap['opening_stock']
+            if entry['code']=='supplier_water_review_required':
+                assert not dispatch and attempted==current and attempted in observations
+                snap=observations[attempted][0]
+                assert any(o['option_id']==attempt_option and o['kind']=='dismiss_guest' for o in snap['options'])
+                assert out['missing_item_refs']==DECISION['missing_water_reviews'](snap,args['decision'].get('deferred_items',[]))
             if entry['code']=='stale_native_fixture_refresh':
                 assert dispatch and opt['kind'] in ('fill_water','drain_water')
                 sent=single(audit,'dispatch-intent'); receipt=single(audit,'dispatch-receipt')
@@ -625,6 +977,12 @@ def summarize(work):
                 assert receipt['status']=='rejected' and receipt['data']['error'] in {
                     'native_phone_unavailable','native_world_interaction_blocked',
                     'native_phone_object_unavailable','native_phone_interaction_unavailable'}
+                assert not list(audit.glob('*-dispatch-effect.json'))
+            if entry['code']==SHOWCASE['REFRESH']:
+                assert dispatch and opt['kind']=='display_item'
+                sent=single(audit,'dispatch-intent'); receipt=single(audit,'dispatch-receipt')
+                assert SHOWCASE['capacity_rejection'](scope,sent,receipt,sent['args'])
+                assert opt['item_ref']=='i-'+hashlib.sha256(sent['args']['item_id'].encode()).hexdigest()[:12]
                 assert not list(audit.glob('*-dispatch-effect.json'))
             if out.get('ticket_state') in ('consumed','not_latest','expired','no_active_ticket'):
                 entry['ticket_state']=out['ticket_state']
@@ -682,6 +1040,31 @@ def summarize(work):
             assert snap['cash']==after['cash_before'] and after['cash_after']==snap['cash']-price
             assert native['args']['expected_price']==price==after['price']
             wholesale_lots.append({'paid':price,'remaining':refs,'received':0})
+            if comparison:=snap.get('wholesale_comparison'):
+                entry['wholesale_comparison_before']=comparison
+        if out['kind'] in ('inspect_merchandise','close_merchandise_inspection','mark_inspection_issue',
+                            'confront_seller','open_seller_bargain','close_seller_bargain','request_seller_discount'):
+            kind=out['kind']; after=out['after']
+            assert after['cash']==snap['cash']
+            if kind=='inspect_merchandise':
+                assert native['operation']=='items.use' and short_item_ref(native['args']['target_item_id'])==opt['item_ref']
+                reading=receipt['data']['magnifier']
+                assert reading['item_id']==native['args']['target_item_id'] and reading['tool_item_id']==native['args']['item_id']
+                assert reading['hidden_answer_read'] is False and all(reading[k]==v for k,v in after['inspection'].items())
+            elif kind=='close_merchandise_inspection':
+                assert native['operation']=='inspection.close' and receipt['data']['open'] is False
+            else:
+                assert native['operation']=='action.execute'
+                if kind=='confront_seller':
+                    assert after['response_observed'] is True
+                    assert snap['inspection']['item_ref']==opt['item_ref']
+                    assert snap['inspection']['selected_reasons']==[opt['issue']]
+                    assert opt['issue'] in snap['inspection']['supported_reasons']
+                if kind=='request_seller_discount':
+                    assert after['before_native_price']==opt['price'] and after['price_state']=='observe_fresh_quote_before_buy'
+                if kind in ('confront_seller','request_seller_discount'):
+                    last_offers.clear()
+            entry['merchant_evidence']=after
         if out['kind']=='ack_morning_report':
             assert snap['night_report_open'] and 2<=snap['day']<=days and out['after']['report_closed'] is True
             assert out['after']['day']==snap['day'] and out['after']['cash']==snap['cash']
@@ -695,6 +1078,16 @@ def summarize(work):
         if out['kind'] in ('pour_water','purify_water','fill_water','drain_water'):
             modified.update(r for r in (opt.get('item_ref'),opt.get('target_ref')) if r)
             assert out['after']['cash']==snap['cash']
+        if out['kind']=='purify_water':
+            assert native['operation']=='items.use'
+            assert short_item_ref(native['args']['item_id'])==opt['tool_ref']
+            assert short_item_ref(native['args']['target_item_id'])==opt['item_ref']
+            after=out['after']
+            assert after['durability_used']==opt['durability_cost']==(opt['volume_ml']+99)//100
+            assert after['volume_ml']==opt['volume_ml']
+            assert after['post_process_grade_verified'] is False
+            entry['hydra_treatment']={'volume_ml':after['volume_ml'],'durability_used':after['durability_used'],
+                                      'grade_measured_by_this_action':False}
         if out['kind']=='pour_water':
             assert native['operation']=='items.use'
             assert short_item_ref(native['args']['item_id'])==opt['item_ref']
@@ -707,6 +1100,8 @@ def summarize(work):
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
         if out['kind']=='dismiss_guest':
+            if snap.get('guest_and_water_evidence_version')==1:
+                assert not DECISION['missing_water_reviews'](snap,args['decision'].get('deferred_items',[]))
             assert customer['arrived'] and customer['greeting_started'] and not snap['readiness']['negotiation_open']
             if 'trade_panel_observed' in customer:
                 assert customer['trade_panel_observed'] is True
@@ -763,6 +1158,7 @@ def summarize(work):
         entry.update(row)
         entry.update({'native_operation':out['native_operation'],'native_receipt_id':out['receipt_id'],
                       'native_effect_verified':True})
+        retrieval_audit.link_verified(entry,call_sequences[cid])
         checked.append(entry); timeline.append(entry)
         attach_follow_up(out,entry,data['step'])
     assert skill_injected(events)
@@ -789,6 +1185,8 @@ def summarize(work):
     for name in orphaned:
         # Journal loss is not proof of a failed native action. Leave it for manual reconciliation.
         unknown.append({'status':'unlinked_intent','dispatch_id':name})
+    if clipped_telemetry:
+        assert recovered_clipped_actions>0 and not unknown, 'cannot fully reconcile a clipped journal'
     guard_records=[]
     for f in (control/'skill-audit').glob('reject-*/*-skill-rejection.json'):
         record=read(f)
@@ -848,13 +1246,17 @@ def summarize(work):
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
             'finished':run['finished'],'ending':run.get('ending'),'terminal_error_code':terminal_error,
             'compacted_display_results':compacted_results,'telemetry_recovered_from_originals':recovered_telemetry,
+            'recovered_clipped_actions':recovered_clipped_actions,
             'lookups':sum(e['type']=='tool/result' and blocks.get(e['data']['message']['toolCallId'],('',''))[0]==PREFIX+'lookup' for e in events) if recovered_telemetry else run['lookups'],
             'observations':sum(e['type']=='tool/result' and blocks.get(e['data']['message']['toolCallId'],('',''))[0]==PREFIX+'observe' for e in events) if recovered_telemetry else run['observations'],
+            'retrieval_audit':retrieval_audit.summary(),
             'follow_up_observations':embedded_observations,'follow_up_tickets_used':len(used_embedded_ids),
             'occlusion_checks':{'observed_single_buttons':len(obscured_quotes),
                 'observed_single_options':sum(any(o['kind']==kind for o in snap['options']) for snap,kind in obscured_quotes),
                 'verified_single_trades':sum(r.get('single_trade_under_occlusion') is True for r in checked)},
             'strip_checks':{'verified_consumed':len(strip_evidence),
+                'used_without_customer':sum(not row['visit_ref'] for _,_,_,row in strip_evidence),
+                'used_on_seller_goods':sum(row['strip_target_is_seller_goods'] for _,_,_,row in strip_evidence),
                 'memory_confirmed_after_result_close':sum(row['memory_seen_after_result_closed'] for _,_,_,row in strip_evidence),
                 'memory_confirmed_after_kit_close':sum(row['memory_seen_after_kit_closed'] for _,_,_,row in strip_evidence),
                 'memory_confirmed_on_later_day':sum(row['memory_seen_on_later_day'] for _,_,_,row in strip_evidence)},
@@ -862,13 +1264,21 @@ def summarize(work):
             'actions_by_kind':dict(Counter(r['action'] for r in checked)),
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in journal_actions if r['status']!='verified')),
             'night':after_night,'nights':nights,'authorized_days':days,'supplier_lots':list(supplier_lots.values()),'actions':checked,
+            'supplier_quote_coverage':supplier_quote_coverage(observations.values(),checked),
+            'guest_discoveries':guest_discoveries(observations,checked),
+            'supplier_water_cycles':supplier_water_cycles(checked,observations),
+            'hydra_sales':hydra_sales(checked),
+            'showcase_checks':showcase_checks(observations.values(),checked),
+            'opening_plan_checks':opening_plan_checks(checked),
+            'unmeasured_high_grade_purchases':unmeasured_high_grade_purchases(checked),
             'negotiation_checks':negotiation_checks(checked,list(observations.values())),
             'trade_account':trade_account(checked),
             'printed_stock_cycles':printed_stock_cycles(checked),
             'infrastructure_checks':[{k:r[k] for k in ('day','action','infrastructure','device_night_evidence') if k in r}
                                      for r in checked if 'infrastructure' in r or 'device_night_evidence' in r],
             'decision_coverage':coverage,'timeline':timeline,'guard_rejections':guard_records,
-            'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors)}
+            'no_dispatch':not_executed,'unknown_or_unlinked':unknown,'tool_errors_by_kind':dict(tool_errors),
+            'verified_pre_dispatch_schema_errors':confirmed_pre_dispatch_schema_errors}
 
 
 def markdown(report):
@@ -890,16 +1300,59 @@ def markdown(report):
            ('无可配对的已实现转售毛利。' if account['realized_gross_before_other_costs'] is None else
             f"同件已实现买卖差额：{account['realized_gross_before_other_costs']}（未扣其他直接费用，不是净利润）。"),'',
            ]
+    if retrieval:=report.get('retrieval_audit'):
+        cited=retrieval['verified_actions_citing_vector_sources']
+        lines.extend(['## 主动检索与原版操作', '',
+                      f"检索方式：{text(retrieval['modes'])}。向量计算成功 {retrieval['vector_searches']} 次，"
+                      f"有向量命中 {retrieval['searches_with_vector_matches']} 次，"
+                      f"其中纯语义命中 {retrieval['semantic_searches_with_vector_matches']} 次；"
+                      f"引用先前向量命中来源的已核实动作 {len(cited)} 个。", ''])
+        if retrieval['errors']:
+            lines.extend([f"检索工具错误：{text(retrieval['errors'])}；未计入命中。", ''])
+        for row in cited:
+            cites='、'.join(f"{text(s['source_id'])}（第 {s['lookup']} 次有效解析的检索回执）" for s in row['sources'])
+            lines.append(f"- {text(row['action'])}（{text(row['dispatch_id'])}）：{cites}。")
+        if cited:
+            lines.extend(['', '引用说明资料用于决策，不等于证明检索提高了利润。'])
+        lines.append('')
+    if recovered:=report.get('recovered_clipped_actions'):
+        lines.extend([f'DSH 截断了 {recovered} 条工具展示；已核对保留片段、遗漏字节数、本地快照及原版请求与回执后恢复复盘。',''])
     if termination:=report.get('terminal_error_code'):
         lines.extend([f"DSH 中断类别：{termination}。此类别不代表游戏回调成功或失败，请看独立审计。",''])
     if occlusion:=report.get('occlusion_checks'):
         lines.extend([f"前柜投影不完整时：看到原版单件按钮的观察 {occlusion['observed_single_buttons']}；"
                       f"成功生成对应指定单件选项的观察 {occlusion['observed_single_options']}；"
                       f"核实成交 {occlusion['verified_single_trades']}。",''])
+    if shelf:=report.get('showcase_checks'):
+        lines.extend([f"展示柜：原版预检拒绝并隐藏上架选项的不同实例 {shelf['distinct_instances_with_native_blocked_placement']}；"
+                      f"已核实上架 {shelf['verified_stock_moves']} 次。",''])
+        for row in shelf['same_instance_purchase_display_resale']:
+            lines.extend([f"- {text(row['item'])}（{text(row['item_ref'])}）：第 {row['bought_day']} 天付 {row['paid']}，"
+                          f"第 {row['displayed_day']} 天陈列，第 {row['sold_day']} 天实收 {row['received']}。"
+                          '陈列先于出售，不证明陈列产生了该顾客。',''])
+        for row in shelf.get('same_instance_purchase_display_without_sale_receipt',[]):
+            lines.extend([f"- {text(row['item'])}（{text(row['item_ref'])}）：付 {row['paid']}，已核实上架，本轮没有同件售出回执。",''])
+    if plans:=report.get('opening_plan_checks'):
+        lines.extend(['## 开店前回款安排与后续实际成交',''])
+        for row in plans:
+            ending=(f"第 {row['sold_day']} 天同件实收 {row['received']}" if row['received'] is not None
+                    else '本轮无同件售出回执')
+            basis=(f"单件进价 {row['paid']}" if row['paid'] is not None else
+                   f"整批进价 {row['paid_for_whole_lot']}，当时整批已回款 {row['cash_already_recovered']}（未分摊到单件）")
+            lines.append(f"- 第 {row['day']} 天，{text(row['item'])}（{text(row['item_ref'])}）{basis}："
+                         f"主推 {text(row['priority_category'])}，{text(row['timing'])}；{ending}。")
+        lines.append('')
     if strip:=report.get('strip_checks'):
         lines.extend([f"试纸原版确认用量：{strip['verified_consumed']}；"
+                      f"无顾客时用纸：{strip.get('used_without_customer','–')}，测卖家货：{strip.get('used_on_seller_goods','–')}；"
                       f"关闭结果后核对同批历史：{strip['memory_confirmed_after_result_close']}；"
                       f"关盒后仍核对到：{strip['memory_confirmed_after_kit_close']}；跨天仍核对到：{strip.get('memory_confirmed_on_later_day',0)}。",''])
+    if flagged:=report.get('unmeasured_high_grade_purchases'):
+        lines.extend(['## 高档标签但未见同批实测的单件进货','',
+                      '留给人工复盘：这些回执证明买入，不证明实物不合格或已付溢价。',''])
+        for row in flagged:
+            lines.append(f"- 第 {row['day']} 天 · {text(row['item_ref'])}：标{row['declared_grade']}，实付 {row['price']}。")
+        lines.append('')
     if checks:=report.get('negotiation_checks'):
         lines.extend(['## 当客分装与付款前验货',''])
         for r in checks['budget_refusals']:
@@ -913,6 +1366,9 @@ def markdown(report):
         for r in checks['over_budget_splits']:
             lines.append(f"- {text(r['visit_ref'])}：原件 {text(r['source_ref'])} 面板金额 {r['source_quote']}（{'拒售时的总计' if r['source_price_kind']=='native_refused_single_item_panel_total' else '单件报价'}）、预算 {r['budget_at_source_quote']}；"
                          f"向 {text(r['target_ref'])} 分装 {r['transferred_ml']} mL；同访次新瓶实收 {text(r['target_sale'])}。")
+        for r in checks.get('buyer_strips',[]):
+            lines.append(f"- 买客在场时测 {text(r['item_ref'])}：检测前原版单价 {text(r['quoted_before_strip'])}；"
+                         f"同访次同件售出实收 {text(r['later_sale'])}。")
         if not checks['seller_strips']:
             lines.append('- 未见仍归卖家所有的柜台水样消耗原版试纸。')
         for r in checks['seller_strips']:
@@ -936,7 +1392,47 @@ def markdown(report):
         lines.extend(['## 每晚核账',''])
         for night in report['nights']:
             lines.append(f"- 第 {night['day']-1} 天 → 第 {night['day']} 天：原版所选项目总额 {night.get('price','–')}，次晨现金 {night['cash']}，未解释差额 {night['unexplained_cash_delta']}；"
-                         f"次晨报告确认清理：{'是' if night.get('cleanup_reported') else '未确认'}。")
+                         f"次晨报告确认清理：{'是' if night.get('cleanup_reported') else '未确认'}；"
+                         f"实际启用保险：{'是' if 'INSURANCE_SERVICE' in night.get('selected_services',[]) else '否'}。")
+            if previous:=night.get('opening_protection_before'):
+                lines.append(f"  - 本次结算前有同日原版晨报：开张防盗保护还剩 {previous['remaining_nights']} 晚。")
+        lines.append('')
+    if discoveries:=report.get('guest_discoveries'):
+        lines.extend(['## 来客信息何时可见',''])
+        for visit in discoveries:
+            before,after=visit['before'],visit['after']
+            after_budget=(str(after['current_native_budget']) if after['current_native_budget'] is not None else '原版未显示') if after else '未见稳定面板'
+            lines.append(f"- {text(visit['customer'])} · {text(visit['visit_ref'])} · {text(before['visible_intent'])}："
+                         f"初次依据 {text(visit['observation_before'])}；稳定面板 {text(visit['observation_after'])}；"
+                         f"明示预算 {after_budget}；可见卖家货 {len(after['visible_seller_goods']) if after else '未核实'} 件。")
+        lines.append('')
+    if coverage:=report.get('supplier_quote_coverage'):
+        lines.extend(['## 卖家逐件询价覆盖', '', '只算原版单件报价；整批总计不算该件已询价。', ''])
+        for row in coverage:
+            purchased=(f"单件实付 {row['buy_one']}" if row['buy_one'] is not None else
+                       '随整批买入' if row['bought_in_lot'] else '未买')
+            lines.append(f"- 第 {row['day']} 天 · {text(row['customer'])} · {text(row['label'])} ({text(row['item_ref'])})："
+                         f"{text(row['native_quotes']) if row['native_quotes'] else '未询得单件价'}；{purchased}。")
+        visits={r['visit_ref']:r['visit_panel_wholesale_totals'] for r in coverage if r.get('visit_panel_wholesale_totals')}
+        for visit, totals in visits.items():
+            lines.append(f"- 访次 {text(visit)} 的原版面板批发价：{text(totals)}（不是任何一件的报价，也不代表成交）。")
+        lines.append('')
+    if treatments:=report.get('hydra_sales'):
+        lines.extend(['## 便携净化与同件销售（含自有原料）',''])
+        for row in treatments:
+            lines.append(f"- {text(row['item_ref'])} · 加工前标签 {text(row['input_label_only'])} · "
+                         f"处理 {row['volume_ml']} mL，耗 {row['durability_used']} 耐久；之后同件实收 "
+                         f"{text(row['same_item_sale'])}。净化回执不证明纯度。")
+        lines.append('')
+    if cycles:=report.get('supplier_water_cycles'):
+        lines.extend(['## 买入水的同件加工与回款',''])
+        for row in cycles:
+            paid=(f"单瓶实付 {row['individual_paid']}" if row['individual_paid'] is not None else
+                  f"整批实付 {row['lot_paid']}，不摊单件成本")
+            wear=sum(x['durability_used'] for x in row['purified'])
+            lines.append(f"- {text(row['item_ref'])} · 买前标签 {text(row['original_label'])} · {row['volume_ml']} mL："
+                         f"{paid}；海德拉耐久 {wear} 点（不是纯度读数）；同件实收 {text(row['sold'])}；"
+                         f"中止追溯的操作 {text(row['contents_changed_by'])}。")
         lines.append('')
     lines.extend(['## 卖水货品',''])
     for lot in report['supplier_lots']:
@@ -947,7 +1443,8 @@ def markdown(report):
             lines.append(f"  - 原版提示（不是报价）：{text(lot['visible_tooltip'])}")
         for note in lot.get('deferred',[]):
             lines.append(f"  - 模型记载（{text(note['action'])}）：{text(note['model_reason'])}；"
-                         f"同访次先前实价：{text(note['prior_same_visit_offer'])}。")
+                         f"同访次先前实价：{text(note['prior_same_visit_offer'])}。"
+                         + (f" 依据分类：{text(note['water_basis'])}。" if note.get('water_basis') else ''))
         if not lot.get('deferred') and not lot['bought']:
             lines.append('  - 缺少该件的放弃摘要；不要从估值或其他商品推断拒绝原因。')
     lines.extend(['','## 按操作查证',''])
@@ -955,6 +1452,17 @@ def markdown(report):
         lines.extend([f"### 模型步 {row['model_step']} · {text(row.get('action') or row.get('code'))}",
                       f"- 结果：{text(row['status'])}；观察：{text(row.get('observation_id'))}；选项：{text(row.get('option_id'))}；"
                       f"原版回执：{text(row.get('native_receipt_id'))}。"])
+        if discovery:=row.get('guest_discovery'):
+            before,after=discovery['before'],discovery['after']
+            lines.append(f"- 交谈前（{text(discovery['observation_before'])}）：原版意图 {text(before['visible_intent'])}，"
+                         f"预算 {('尚未显示' if before['current_native_budget'] is None else before['current_native_budget'])}。")
+            if after:
+                goods='、'.join(text(item['label']) for item in after['visible_seller_goods']) or '未看到卖家货'
+                speech=' / '.join(text(q) for q in discovery['visible_speech']) or '无明确可见话术'
+                budget=after['current_native_budget'] if after['current_native_budget'] is not None else '面板无明确预算'
+                lines.append(f"- 交谈后（{text(discovery['observation_after'])}）：{speech}；原版预算 {budget}；{goods}。")
+            else:
+                lines.append('- 交谈后尚未记录到本访次的稳定议价面板；不推断货品或预算。')
         if row.get('single_trade_under_occlusion'):
             lines.append('- 前柜投影视野不完整；已用原版单件按钮、唯一后柜货和该件报价核验。')
         if sample:=row.get('water_strip_sample'):
@@ -974,6 +1482,13 @@ def markdown(report):
                           f"- 未核实：{text(note['uncertainty'])}；实际已查来源：{text(note['source_ids'] or None)}。",
                           f"- 现场：现金 {text(seen['cash'])}，来客 {text(seen['customer']['customer_name'])}，"
                           f"所选项价格 {text(seen['selected'].get('price'))}。"])
+            if opening:=decision.get('opening_context'):
+                lines.append(f"- 开店前原版预览状态：{text(opening['forecast_state'])}；展示物："
+                             +', '.join(text(i['label']) for i in opening['showcase_items'])+'。')
+                if plan:=decision.get('opening_plan'):
+                    lines.append(f"- 主陈列 {text(plan['priority_category'])}；待回款实例 {text(plan['item_ref'])}，"
+                                 f"安排 {text(plan['timing'])}，目标日 {text(plan['target_day'])}：{text(plan['condition'])}。"
+                                 "仅记计划，不计售出。")
             item=seen['item']
             if item:
                 lines.append(f"- 所选货品：{text(item['item_ref'])}，当前实价 {text(item['native_offer'])}，"
@@ -988,8 +1503,14 @@ def markdown(report):
                                  f"当前报价减采购成本：{text(item.get('quoted_less_purchase_cost'))}（未扣其他成本）。")
             for skip in note['deferred_items']:
                 v=skip['visible']
-                lines.append(f"- 未选 {text(v['label'])}（{text(v['item_ref'])}）：{text(skip['model_reason'])}；"
-                             f"当前单价 {text(v['native_offer'])}；同访次历史单价 {text(skip['prior_same_visit_offer'])}。")
+                lines.append(f"- 未选 {text(v['label'])}（{text(v['item_ref'])}）：模型判断：{text(skip['model_reason'])}。")
+                facts=v.get('visible_trade_evidence',{})
+                reading=facts.get('same_batch_reading')
+                lines.append(f"  - 原版证据：{text(v.get('price_evidence',{}).get('state'))}；"
+                             f"当前单价 {text(v['native_offer'])}；同访次历史单价 {text(skip['prior_same_visit_offer'])}；"
+                             f"提示估值（非报价）{text(facts.get('tooltip_estimated_value'))}；"
+                             f"同批实测 {'可复用' if v['same_batch_sample_available'] else '不可用'}"
+                             f"{('，'+text(reading)) if reading else ''}。")
         elif row['status']=='verified':
             lines.append('- 此历史动作无新版决策摘要。')
         if capital:=row.get('working_capital_before'):
@@ -1019,7 +1540,9 @@ def main():
     if args.markdown:
         with args.markdown.open('x',encoding='utf-8') as f:
             f.write(markdown(out))
-    compact={k:v for k,v in out.items() if k not in ('actions','timeline','no_dispatch','guard_rejections','supplier_lots','nights')}
+    compact={k:v for k,v in out.items() if k not in ('actions','timeline','no_dispatch','guard_rejections','supplier_lots','supplier_quote_coverage','nights')}
+    compact['retrieval_audit']={k:v for k,v in out['retrieval_audit'].items() if k not in ('results','verified_actions_citing_vector_sources')}
+    compact['retrieval_audit']['verified_actions_citing_vector_sources']=len(out['retrieval_audit']['verified_actions_citing_vector_sources'])
     compact['night_balances']=[{'day':r['day'],'cash':r['cash']} for r in out['nights']]
     print(json.dumps(compact,ensure_ascii=False,indent=2))
 

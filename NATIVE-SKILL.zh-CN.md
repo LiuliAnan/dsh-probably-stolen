@@ -11,6 +11,42 @@
 | **知识层** | `reference/water-field.json` 的规则卡、V1.2 策展摘录、历史实测与离线简中 Wiki 按需查询。攻略、历史价格、同批观察与当前原版报价的来源分别标记；规则卡不是整份 PDF 的全文替代。 |
 | **本地 MCP** | `lookup` 查资料；`observe` 投影可见现场与当前选项；`act` 只执行模型选中的一项并核对原版回执。不替模型选瓶、出价、买卖、结算或重试，不开放通用游戏命令。 |
 
+## 原版接口如何给模型看
+
+- `observe`（以及 `act.next_observation`）返回本轮 `options`，另按可见 `kind` 返回一条简短 `action_help`。它只解释效果，不新增/删除选项、排序或自动操作；例如解释摆后柜只是询价准备，不是成交。全部可投影动作的效果、限制、核验和对应 APIbridge 操作名见 `reference/native-actions.json`。
+- `lookup(kind="section", query="api:stage_for_quote")` 是只读接口说明，不能取得操作票据。`api:tools` 解释三个 MCP 工具，`api:evidence` 说明可见证据，`api:scope` 区分当前 Skill 与原始桥接能力。看见选项才可执行，不为覆盖动作而营业。不向模型开放通用底层调用。
+- `lookup(kind="section", query="guide-v1.2:index")` 从 V1.2（PDF 对应 Rev116）按页查开局、卖家/水管、处理工具、台式生产、顾客/预算、自动售水、配平和成长路线。页码与原始来源保留。攻略里的机型/配方/预期价不保证当前原版可用；不要把未投影的配方、自动转运、特殊议价或模组升级说成已接入。
+
+## 图鉴价、付款前验货和卖家还价
+
+- `lookup(scope="prices", query="香烟")` 或中英文全名查 270 件结构化图鉴价；`price:index` 是入口。柜台和库存有明确匹配才附 `catalog_base_price`。表中 0 也是有效值；图鉴价不是同件原版报价，赝品也不会按普通图鉴基础值推算售价。可用 `scripts/build-item-prices.py` 从离线 Wiki 的 `items-prices.md` 复现数据；RAG 重建也收录这些可精确追溯的表格行。
+- 新接购买前的 `inspect_merchandise` 和关检查工具。当前原版放大镜必须能作用于这件可见卖家货。香烟有同件现场异常、唯一匹配的勾选项和可达按钮时，才开放 `confront_seller`。目前其他货类可读放大镜结果，但不提交未核实的原版对质选项；符合已观察样式不代表保真。
+- `open_seller_bargain` 和 `request_seller_discount` 仅适用 SELL 界面、确切一件原版报价和已解锁的原版折扣按钮。普通折扣和验真对质是两种机制，都不自动付款。已派发但无法验证的请求不重做。对质或折扣尝试后，废弃该访次的旧单件价比较，重新看实际回执和新报价。
+- `wholesale_comparison` 只显示原版整批价、付完剩余现金和同访次已见的单件实价，齐全才计算对比全买省多少，不替模型决定买不买。`opening_stock` 纳入可见批发余货；显示整批实付和已回款，不伪造单件进价。上架仍使用每件原版准入和成交回执。
+
+## 本地 RAG：模型可以主动查
+
+`lookup` 不变成独立 Agent。`search` 对普通问题融合全文和向量，`semantic` 只用向量，`section` 按确切 ID 查，`rules` 仍查现成规则卡。已知接口名保留精确匹配，不被相似文档替换。`scope` 可用 `all/guide/api/wiki/rules`；返回来源和 `retrieval`（向量/全文是否实际使用）以及每条的 `matched_by`。例：`lookup(kind="semantic", scope="api", query="钱还在设备里，怎么把它提到钱包")`。资料是知识，不是动作票据；`observe` 的实时状态和 `act` 的校验仍独立。
+
+用给 MCP 的同一个 Python 安装可选检索依赖并构建索引（从仓库根运行）：
+
+```powershell
+$py = 'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe'
+& $py -m pip install -r requirements-rag.txt
+& $py -I -X utf8 scripts/build-pawnshop-rag.py `
+  --pdf 'E:/BaiduNetdiskDownload/【深空当铺正式版】究极一图流攻略：揭开水商的全部奥秘！（V1.2）.pdf' `
+  --api-docs 'D:/AI-Workspace/probably-stolen-apibridge-0.17.7/docs' `
+  --config 'D:/AI-Workspace/probably-stolen-mcp/config.json'
+```
+
+准备需要 `pdftotext` 和已经建好的离线 Wiki SQLite。构建读取指定 PDF 的正文页、选定 API 文档、离线 Wiki 和本仓库版本化规则卡；不会扫描实机日志、存档、授权目录或常用 DSH 会话。PDF 保留物理页码，图片/表格的关键结论仍以策展卡补充；API 文档保留文件及行号。构建首次才可下载固定提交的 **BGE-small-zh-v1.5** 权重；查询时用本机 CPU 对 512 维向量检索，不下载权重、不把查询发给嵌入服务。`lookup` 返回的摘录会进入当前 DSH 模型会话。
+
+默认产物为 `.local/rag/index.sqlite`，权重在 `.local/rag-model/`；MCP 发现默认索引后自动使用。需要另指定路径时，构建参数为 `--index` / `--model-cache`，`serve` 对应 `--rag-index` / `--rag-model-cache`。源资料变化后重建；失败保留原索引。缺向量依赖或权重时，`search` 退回本地全文/原查询，`semantic` 明确返回不可用，不假装找到向量结果。
+
+用下文同一个 smoke 命令末尾添加 `--rag` 可验证真实 DSH 模型根据自然描述调用语义检索，并引用返回的动作和攻略页；不观察或操作游戏。实机核验用 `start-native-skill.ps1 -ConfirmNamedTest -Days 1` 的独立档。可加 `-Focus rag` 定向验收一次真实问题的语义查阅。
+`decision-review.json` 的 `retrieval_audit` 分开统计向量成功、混合／纯语义命中，并核对原版已验证动作的公开引用是否来自该动作发起前的命中。
+仅有命中不能证明模型采用了资料；有引用也不能单独证明利润改善。 同一 smoke 命令也可加 `--turnover`，用真实 DSH 模型对六组离线场景检验试纸、询价、次日陈列、高档水购买前鉴别与不耗纸筛除无用途高风险水，无游戏动作。
+
 ## 安装与只读试用
 
 1. 复制 `native-skill/pawnshop/SKILL.md` 到 `$DSH_HOME/skills/pawnshop/SKILL.md`（未设置 `$DSH_HOME` 时为 `~/.dsh/skills`）。也可放进当前仓库的 `.agents/skills/pawnshop/SKILL.md`，只在该仓库的聊天发现。
@@ -25,21 +61,33 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
   'D:/AI-Workspace/probably-stolen-mcp/config.json'
 ```
 
-验收创建独立的 Headless profile，不改常用 profile；使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。`evidence.json` 只记录这些验收项；不要分享原始会话日志或授权码。
+验收创建独立的 Headless profile，不改常用 profile；使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。默认 `evidence.json` 只记录这些验收项；命令末尾加 `--api-guide` 可在同样的只读隔离模式验收 V1.2、单件报价字段、同批记忆和夜结接口，并额外导出公开答复供核对。不要分享原始会话日志或授权码。
+
+## 到柜信息与低质水采购的验收口径
+
+- `guest_evidence` 只呈现当前玩家可读的意图、货品可见性与原版明示预算。预算空有状态和原因；关面板不会把前次额度当成实时。复盘按同一访次链接问候前和稳定面板，不把模型摘要「未知」写成原版永久不提供。普通回放可重导旧档报告。
+- `supplier_water` 把逐件单价、批发总价、标签、同批实测、容量和便携工具耐久分别呈现。模型决定该瓶是原样售出、净化后售出、留作合适产线原料，还是不买并用已有来源。送客时只查模型有没有为当前可见实装水逐件留下依据，以及声称按单价放弃时是否确有报价；Python 不定利润阈值、不决定买卖。详细规则 ID：`water:raw-water-procurement`。
+- 正常营业中用 `-Days 3 -Focus raw-water` 验收，既不预置新顾客/商品，也不强制买入。必要时补 `scripts/smoke-native-skill.mjs … --raw-water` 只读 DSH 场景，检验有利可图和原料过剩两种相反取舍。复盘分别标实付、处理耗用与同件实收，分装、加水或装设备后不把新成品的卖价硬算给原货；处理回执不等于试纸/扫描证明。
 
 ## 实机授权（必须使用独立测试档）
 
-只接管新建的独立具名测试档，不接管旧档。默认为 1 天；本地操作员可在创建前用 `--days 2` 等明确授权（最多 7 天），会话不能自行延长。最后一个授权营业日的夜结后停在次晨。以下不是只读安装的一部分：
+只接管新建的独立具名测试档，不接管旧档。默认为 1 天；本地操作员可在创建前用 `--days 2` 等明确授权（最多 7 天），会话不能自行延长。最后一个授权营业日的夜结后停在次晨。循环验收要先核验本轮原版回执和复盘；如需另开具名 QA 档，正常退出上一轮并等 `Probably Stolen` 进程结束，再运行下一轮启动命令。仅收到 `application.quit` accepted 时进程可能仍在关闭，不要抢先重启或切到已有存档。以下不是只读安装的一部分：
 
 1. 操作者在原版主菜单运行 `skill_mcp.py arm-new --config <本地配置> --game <游戏目录的绝对路径> --root <尚不存在的控制目录绝对路径> --confirm-named-test`。它会校验 APIbridge 构建并创建独立测试档，显示一次性授权码。请把控制目录放在 Git 忽略的私有目录。禁止把码写进配置、仓库或分享日志。
 2. 只在受控 DSH profile 给 `serve` 添加 `--live-root <控制目录>`。在当前普通 DSH 对话发 `/pawnshop` 并明确要求开始、提供该次授权码。之后一项操作用一次最新观察票据。租约在 MCP 进程内存中；重启不会恢复。stdio MCP 不带 DSH 的可信会话或模型身份，授权码相当于本机持有者凭证，**不是**对会话 ID 的认证。不要并发把它交给多个聊天；授权和工具回执可能保留在 DSH 对话及模型请求中。
 3. 用户说暂停时，模型不发下一动作。如需从模型外硬停，运行 `skill_mcp.py stop --root <控制目录>`；已送达原版回调的动作无法撤回。核验夜结后停止，不开第二天。回执未知时冻结并保留凭据之外的审计证据，人工核对，不清锁重试。
+
+展示柜上架会读取原版对单件与目标展示柜的准入、可放数量。明确放不下时仍保留库存信息，标为 `showcase_placement=native_blocked_for_current_layout`，但不提供该上架选项；整理或腾位后重新观察。没查到准入结果不等于放不下。若预检与实际搬运之间场景变化，仅在 0.17.8 给出匹配同操作、同请求、同物品和同会话的明确搬运前容量拒绝，且没有动作效果记录时，返回 `native_showcase_capacity_refresh` 供模型换方案。超时、缺回执、回执不一致及结果未知仍按原规则冻结。
 
 ## 决策复盘
 
 每次 `act` 随工具调用提交简短的公开经营理由、未选方案和未知信息；有查攻略就填实际返回的来源 ID，退货或送客时可以用当前 `item_ref` 逐件说明原因。MCP 在调用原版之前保存这份摘要及**分开的现场证据**，包括现金、顾客、本次选项、原版单价、标签、外观和同批历史测量是否可用。当前单价与同一次接待此前见过的单价分列；两者都没有时，不把估值写成报价。即使原版没接到操作或回执未知，已写入的意图也保留。旧版没有这些数据的动作标为缺失，不补编理由。
 
 这里记录的是模型主动给出的可核对说明，**不是内部思维链**，也不是自动认可判断正确。例：模型说「无价差」但现场从未出现该件单价，复盘应判定为**未询价**，不能把模型文字当作事实。短观察编号每步只用一次。核验成功的非终止动作、原版状态改变导致未下发的动作，最多附带一次只读 `next_observation`；直接用这份新观察，只有提示 `observe_with_lease` 时才手动刷新。若读失败，原版已核验回执仍然有效，不重发原操作。暂停、夜结和未知回执不发新票据。
+
+开店前若 `opening_stock` 列出仍持有的已核验单件采购，模型提交 `opening_plan`：主推品类、一件重点回款库存、时点和具体条件。原版预览没读到与无人来不相同；营业开始后不再改变当天队列。缺计划或引用不存在的实例时，在原版派发和消耗观察票之前返回 `opening_plan_required_or_invalid`，允许模型补齐，不自动选货。复盘把开店前的展示清单、预览状态和模型的回款安排分开；只有同件原版成交才确认回款。
+
+卖家实例另有 `visible_trade_evidence`（可见提示估值、可用同批原版读数和分装追溯），与 `price_evidence`（当前、同访次历史、未询价）分开。公开拒单理由只写经营判断，不必重复数值；报告分别列出模型说法和原版证据。不新增基于自由文字的送客限制，也不改变未知回执的冻结规则。
 
 ### 避免误把成交额当利润
 
@@ -59,7 +107,7 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 & 'D:/AI-Workspace/dsh-probably-stolen/scripts/start-native-skill.ps1' -ConfirmNamedTest -Days 2
 ```
 
-默认是整套营业验收配置，省略 `-Days` 则只授权一天。可加 `-Focus negotiation-quality` 定向观察自然顾客下的当客分装与付款前试纸；独立复盘只把同访次、同实例和原版明示预算连起来，不把关店后的实验或付款后终检冒充采购前验货。脚本没有经营代理，不提供强制策略；成功启动后会话中的 DeepSeek 根据观察逐步操作。
+默认是整套营业验收配置，省略 `-Days` 则只授权一天。`-Days 2 -Focus turnover` 可在独立档检验卖水先询价再用纸，以及小额杂货从询价、入库到后续出售的周转；不会预置顾客或强买。可加 `-Focus negotiation-quality` 定向观察自然顾客下的当客分装与付款前试纸；独立复盘只把同访次、同实例和原版明示预算连起来，不把关店后的实验或付款后终检冒充采购前验货。脚本没有经营代理，不提供强制策略；成功启动后会话中的 DeepSeek 根据观察逐步操作。
 
 只在游戏停在原版主菜单、确定接受另建测试档时运行。脚本仅负责开隔离 DSH 会话、授权和收集证据；不替模型交易或决定关门。`--focus-supplier` 建议优先展出水霓虹灯牌、覆盖供货顾客；`--focus-retail` 建议用可出售的开局库存引流、验证销售回款。`--focus-display-notice` 专门复测营业中补陈列引发的原版说明与夜结；`--focus-counter-occlusion` 关注自然出现的多件供货与议价板遮挡。`--focus-water-strip` 验证开局候选的单次检测和同批记忆，`--focus-strip-supplier` 观察能否给自然卖水顾客的合适候选做一次测量。测试重点互斥，都不强制具体交易或生成顾客。
 

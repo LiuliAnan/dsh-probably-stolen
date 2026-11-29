@@ -1,0 +1,226 @@
+{
+  "first": {
+    "available": true,
+    "inspection_sequence": 1,
+    "source": "active_native_magnifier_UI_artwork_and_text",
+    "hidden_answer_read": false,
+    "family": "cigarette",
+    "parts": [
+      {
+        "part": "封条",
+        "present": true,
+        "active_variants": [
+          0
+        ],
+        "term": "封条：标准样式",
+        "visible_issue": false
+      },
+      {
+        "part": "字体印刷",
+        "present": true,
+        "active_variants": [
+          0
+        ],
+        "term": "字体印刷：标准样式",
+        "visible_issue": false
+      },
+      {
+        "part": "商标",
+        "present": true,
+        "active_variants": [
+          0
+        ],
+        "term": "商标：标准样式",
+        "visible_issue": false
+      },
+      {
+        "part": "包装颜色",
+        "present": true,
+        "active_variants": [
+          0
+        ],
+        "term": "包装颜色：标准样式",
+        "visible_issue": false
+      }
+    ],
+    "assessment": "matches_audited_visible_patterns",
+    "text": {}
+  },
+  "second": {
+    "available": true,
+    "inspection_sequence": 2,
+    "source": "active_native_magnifier_UI_artwork_and_text",
+    "hidden_answer_read": false,
+    "family": "cigarette",
+    "parts": [
+      {
+        "part": "封条",
+        "present": true,
+        "active_variants": [
+          1
+        ],
+        "term": "封条：与标准样式不同",
+        "visible_issue": true
+      },
+      {
+        "part": "字体印刷",
+        "present": false,
+        "active_variants": [],
+        "term": "字体印刷：缺失",
+        "visible_issue": true
+      },
+      {
+        "part": "商标",
+        "present": true,
+        "active_variants": [
+          0
+        ],
+        "term": "商标：标准样式",
+        "visible_issue": false
+      },
+      {
+        "part": "包装颜色",
+        "present": true,
+        "active_variants": [
+          0
+        ],
+        "term": "包装颜色：标准样式",
+        "visible_issue": false
+      }
+    ],
+    "assessment": "visible_anomaly_observed",
+    "text": {}
+  },
+  "before_mark": [
+    {
+      "id": "button:0",
+      "label": "对质",
+      "input": "click"
+    },
+    {
+      "id": "toggle:1",
+      "label": "颜色问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:2",
+      "label": "包装盒问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:3",
+      "label": "字母印刷问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:4",
+      "label": "商标问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:5",
+      "label": "防伪标问题 [未勾选]",
+      "input": "click"
+    }
+  ],
+  "after_mark": [
+    {
+      "id": "button:0",
+      "label": "对质",
+      "input": "click"
+    },
+    {
+      "id": "toggle:1",
+      "label": "颜色问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:2",
+      "label": "包装盒问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:3",
+      "label": "字母印刷问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:4",
+      "label": "商标问题 [未勾选]",
+      "input": "click"
+    },
+    {
+      "id": "toggle:5",
+      "label": "防伪标问题 [已勾选]",
+      "input": "click"
+    }
+  ],
+  "native_response": [
+    "哎呀，你这么一说我就看出来了。",
+    "那我给你便宜点吧。"
+  ],
+  "bargain_buttons": [
+    {
+      "id": "button:0",
+      "label": "20%",
+      "input": "click"
+    },
+    {
+      "id": "button:1",
+      "label": "-75%",
+      "input": "click"
+    },
+    {
+      "id": "button:2",
+      "label": "-50%",
+      "input": "click"
+    },
+    {
+      "id": "button:3",
+      "label": "-25%",
+      "input": "click"
+    },
+    {
+      "id": "button:4",
+      "label": "-10%",
+      "input": "click"
+    },
+    {
+      "id": "button:5",
+      "label": "+75%",
+      "input": "click"
+    },
+    {
+      "id": "button:6",
+      "label": "+50%",
+      "input": "click"
+    },
+    {
+      "id": "button:7",
+      "label": "+25%",
+      "input": "click"
+    },
+    {
+      "id": "button:8",
+      "label": "+10%",
+      "input": "click"
+    }
+  ],
+  "bargain_texts": [
+    "议价",
+    "购买：提出加价",
+    "+10%",
+    "+25%",
+    "+50%",
+    "+75%",
+    "购买：要求折扣",
+    "-10%",
+    "-25%",
+    "-50%",
+    "-75%",
+    "敲诈勒索（罪犯）",
+    "20%",
+    "声望倍率",
+    "<color=#CC7755>购买: x1.65 [2.72]</color>"
+  ]
+}

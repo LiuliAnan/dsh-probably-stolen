@@ -19,9 +19,13 @@ if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shopkeeper import arm, permit, read, scope_receipt, write
 from production_options import ProductionOptions
+from decision_evidence import water_label_from_tooltip
+from item_prices import price_fact
+from merchant_tools import MerchantTools, ACTIONS as MERCHANT_ACTIONS, INSPECTION, BARGAIN, magnifier_facts
 from water_infrastructure import WaterInfrastructure, REPLENISHMENT, NETWORK_ACTIONS
 from water_lab import WaterLab, STRIP_ACTIONS, is_water, strip_marked_used
 from trade_evidence import budget_blocked_item, credit_after as display_credit_after
+from showcase_evidence import ERROR as SHOWCASE_CAPACITY_ERROR, REFRESH as SHOWCASE_CAPACITY_REFRESH, capacity_rejection, placement_blocked
 
 MODEL = read(Path(__file__).resolve().parents[1]/'reference'/'model-route.json')
 DISPLAY_NOTICE='当日营业开始后放入展示柜的物品，要到第二天才会生效。请在开店前布置好展示柜。'
@@ -61,14 +65,19 @@ def exact_pre_callback_rejection(audit,scope,option,error):
     codes={'water.fill':{'stale_state'},'water.drain':{'stale_state'},
            'network.phone':{'native_phone_unavailable','native_world_interaction_blocked',
                             'native_phone_object_unavailable','native_phone_interaction_unavailable'}}
-    if op not in codes or (op=='network.phone' and option['args']!={'open':True}):
+    if op not in (codes.keys() | {'showcase.move'}) or (op=='network.phone' and option['args']!={'open':True}):
         return None
     receipts=list(audit.path.glob('*-dispatch-receipt.json'))
     intents=list(audit.path.glob('*-dispatch-intent.json'))
-    if len(receipts)!=1 or len(intents)!=1:
+    if len(receipts)!=1 or len(intents)!=1 or any(audit.path.glob('*-dispatch-effect.json')):
         return None
     sent,got=read(intents[0]),read(receipts[0])
     rid=sent.get('request_id')
+    if op=='showcase.move':
+        if (capacity_rejection(scope,sent,got,option['args'])
+                and str(error)==f'unverified_dispatch:{op}:{rid}:rejected:{SHOWCASE_CAPACITY_ERROR}'):
+            return SHOWCASE_CAPACITY_REFRESH
+        return None
     why=got.get('data',{}).get('error')
     exact=(bool(rid) and sent.get('identity')==scope and sent.get('operation')==got.get('operation')==op
             and got.get('request_id')==rid and got.get('session_id')==scope['session_id']
@@ -88,10 +97,11 @@ def nightly_price(night,cash):
     return total if total is not None and display_credit_after(values,'你的资金')==cash and total<=cash else None
 
 
-class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
+class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure,MerchantTools):
     item_reference=staticmethod(item_ref)
     day_limit=1
     preflight_kind=None
+    preflight_item_ref=None
 
     def __init__(self,client,scope,audit,root,mode):
         super().__init__(client,scope,audit)
@@ -103,7 +113,8 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
         kind=option['public']['kind']
         if 'control_binding' in option:
             binding=option['control_binding']
-            if kind in ('close_strip_kit','ack_morning_report','print_bottle','pay_rent','buy_property','network_browse') and option['operation']=='action.execute':
+            if (option['operation']=='action.execute' and (kind in MERCHANT_ACTIONS or kind in
+                    ('close_strip_kit','open_night','ack_morning_report','print_bottle','pay_rent','buy_property','network_browse'))):
                 fresh=self.state('actions')
                 action_id=option['args']['action_id']
                 if sum(a['id']==action_id and a.get('label')==binding['button_label'] and a.get('input')=='click' for a in fresh['data'])!=1:
@@ -147,6 +158,12 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
             option['after'].update({k:data[k] for k in ('verified','cash_before','cash_after','price','goods')})
         if kind in ('fill_water','drain_water') and (data.get('verified') is not True or data.get('item_id')!=option['args']['item_id']):
             raise Review('plumbing_original_receipt_not_verified')
+        if kind=='inspect_merchandise':
+            row=magnifier_facts(data.get('magnifier') or {},option['args']['target_item_id'],option['args']['item_id'])
+            if row != option['after']['inspection']:
+                raise Review('magnifier_original_same_instance_receipt_mismatch')
+        if kind=='close_merchandise_inspection' and data.get('open') is not False:
+            raise Review('magnifier_original_close_not_verified')
         if kind=='close_label_panel' and data.get('open') is not False:
             raise Review('original_label_panel_close_not_verified')
         if kind=='scan_water':
@@ -186,7 +203,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
         ledger=self.read('shop.ledger')
         active_report=panel.get('night_report_open') is True
         options={}
-        def add(kind,label,op,args,proof=None,extra=None,*,control_binding=None,binding_goods=None):
+        def add(kind,label,op,args,proof=None,extra=None,*,control_binding=None,binding_goods=None,inspection_visit=None):
             after={}
             def observed():
                 result=proof()
@@ -203,6 +220,8 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
                           'verify':observed if proof else None,'after':after}
             if control_binding:
                 options[key]['control_binding']=control_binding
+            if inspection_visit:
+                options[key]['inspection_visit']=inspection_visit
             if binding_goods:
                 options[key].update(binding_goods=binding_goods,binding_cash=cash)
         def shop(kind,label,action,expected,needs_customer=False):
@@ -226,6 +245,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
                 'readiness':ready,'ledger_ready':ledger.get('available') is True,'night_report_open':active_report,
                 'night_report':panel.get('night_report_texts',[])[:16] if active_report else []}
         if self.mode=='shift':
+            public['run_context']={k:run[k] for k in ('start_scenario_id','difficulty_id','skip_intro') if k in run}
             self.shift_options(public,add,shop,trade,panel,day,store,cust,cash,ready,goods,safe,empty,blocking,active_report,preflight)
         if active_report:
             options={key:o for key,o in options.items() if o['public']['kind']=='ack_morning_report'}
@@ -345,6 +365,17 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
         greeted=t.get('greeting_started') is True
         intent=t.get('intent')
         trading=intent in ('BUY','SELL','SELLNBUY')
+        if self.merchant_tools_enabled:
+            seller=bool(cust and store==1 and arrived and greeted and intent in ('SELL','SELLNBUY'))
+            if self.inspection_options(public,add,click,clicks,t,item_ref,
+                    can_start=seller and safe and r['can_arrange'] and not blocking and not r['negotiation_open']):
+                public['counter']=[self.describe_item(g,enrich=False) for g in goods[:25]]
+                public['exclusive_native_surface']=sorted(INSPECTION)
+                return
+            if not blocking and self.seller_bargaining(public,click,clicks,t,business,item_ref,can_start=seller and safe):
+                public['counter']=[self.describe_item(g,enrich=False) for g in goods[:25]]
+                public['exclusive_native_surface']=sorted(BARGAIN)
+                return
         if cust and store==1 and arrived:
             choices=[x for x in clicks if x['id'].startswith('button:') and x['label'].startswith('[')]
             for row in choices:
@@ -360,7 +391,9 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
             if r['can_greet'] and not blocking and not r['negotiation_open']:
                 shop('greet','交谈／打开议价','greet',lambda x:x['customer_id']==cust and
                      (x['readiness']['negotiation_open'] or x['greeting_started'] or x['dialogue_active']),True)
-            if r['negotiation_open'] and r['can_close_trade']:
+            # The original UI may close itself after a batch payment. During a
+            # scheduled dialogue transition there is no durable close target.
+            if r['negotiation_open'] and r['can_close_trade'] and not r.get('dialogue_flow_pending'):
                 shop('close_trade','关闭议价面板以整理或挑一件询价（不送客）','close_trade',lambda x:x['customer_id']==cust and not x['readiness']['negotiation_open'],True)
             if t['can_dismiss'] and greeted and not r['negotiation_open'] and not blocking and safe and not any(g.get('owned') is True or g['side']=='back' for g in goods):
                 shop('dismiss_guest','本次接待结束，送客','dismiss',lambda x:x['customer_id']!=cust,True)
@@ -372,7 +405,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
             if not night.get('available'):
                 row=unique(lambda x:x['id'].startswith('bedroll:'))
                 if row:
-                    click('open_night','打开夜间服务菜单',row,lambda: {'night_open':True} if night_view().get('available') else None)
+                    click('open_night','打开夜间服务菜单',row,lambda: {'night_open':True} if night_view().get('available') else None,rebind=True)
             else:
                 total=nightly_price(night,cash)
                 public['night']={'total':total,'services':[]}
@@ -483,6 +516,9 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
         fields=('label','side','owned','offer','count','location','refusal')
         public={k:item[k] for k in fields if k in item}
         public['item_ref']=item_ref(item)
+        if self.merchant_tools_enabled:
+            if value:=price_fact(item.get('label')):
+                public['catalog_base_price']=value
         if item.get('side') in ('front','back'):
             price=item.get('offer')
             public['quote_state']=('native_single_quote' if type(price) is int and price>=0 else
@@ -500,6 +536,10 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
                 public['water_memory']=memory
                 if detail.get('valid') and detail.get('item_token')==token:
                     public['visible_tooltip']=detail.get('text','')[:420]
+                    if look.get('available') is True and look.get('declared_label') is None:
+                        if label:=water_label_from_tooltip(public['visible_tooltip']):
+                            public['water_appearance']=look|{'declared_label':label,
+                                'declared_label_source':'exact_native_water_tooltip_tag'}
         return public
 
     def inventory_options(self,public,add,t,store,cust,goods,preflight,*,details=None):
@@ -508,6 +548,8 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
         display=self.read('showcase.inspect')
         if self.production_enabled:
             public['showcase']={k:display[k] for k in ('open','customer_information','native_sales_model') if k in display}
+            public['showcase']['customer_forecast_state']=('visible_native_text' if display.get('customer_information')
+                                                         else 'not_visible_or_no_text')
         shelf=display.get('container_id') if (display.get('container') or {}).get('content_complete') is True else None
         items=self.state('items')
         inventory=[i for i in items['data'] if i.get('container_id') and i['container_id'] in (stock,shelf)][:32]
@@ -516,6 +558,7 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
             iid,token=item['item_id'],item.get('observation',{}).get('token')
             cid,label=item['container_id'],item['label']
             listed=self.describe_item(item,enrich=not preflight,details=details)
+            listed['storage_group']='showcase' if cid==shelf else 'stock'
             public['inventory'].append(listed)
             if not token or item['count']!=1:
                 continue
@@ -533,6 +576,21 @@ class ModelShift(Shift,WaterLab,ProductionOptions,WaterInfrastructure):
                 add('present_for_sale' if can_stage else 'unstock',('移到后柜展示报价：' if can_stage else '撤回库存：')+label,
                     'items.move',{'item_id':iid,'item_token':token,'count':1,'container_id':dest},moved,{'item':label,'item_ref':item_ref(item)})
             if shelf and not at_shelf and not cust:
+                # Native grid/admission only, not merchandising policy. Do not spend
+                # preflight reads for display when the model chose a different action.
+                if preflight and (self.preflight_kind not in (None,'display_item') or
+                                  self.preflight_item_ref not in (None,item_ref(item))):
+                    continue
+                query={'item_id':iid,'count':1,'container_id':shelf}
+                try:
+                    admission=self.read('storage.accepts',query)
+                except Review as error:
+                    if str(error)!='cannot_read:storage.accepts':
+                        raise
+                    admission={}
+                if placement_blocked(admission,query):
+                    listed['showcase_placement']='native_blocked_for_current_layout'
+                    continue
                 def stocked(iid=iid):
                     s=self.read('showcase.inspect')
                     if iid in (s.get('container') or {}).get('members',[]):
