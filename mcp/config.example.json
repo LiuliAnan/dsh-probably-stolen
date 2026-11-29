@@ -1,0 +1,5 @@
+{
+  "wiki": "../../probably-stolen-wiki-offline",
+  "index": ".local/wiki.sqlite",
+  "bridge_root": "../../probably-stolen-apibridge-0.17.7"
+}

@@ -28,15 +28,14 @@
 
 `lookup` 不变成独立 Agent。`search` 对普通问题融合全文和向量，`semantic` 只用向量，`section` 按确切 ID 查，`rules` 仍查现成规则卡。已知接口名保留精确匹配，不被相似文档替换。`scope` 可用 `all/guide/api/wiki/rules`；返回来源和 `retrieval`（向量/全文是否实际使用）以及每条的 `matched_by`。例：`lookup(kind="semantic", scope="api", query="钱还在设备里，怎么把它提到钱包")`。资料是知识，不是动作票据；`observe` 的实时状态和 `act` 的校验仍独立。
 
-用给 MCP 的同一个 Python 安装可选检索依赖并构建索引（从仓库根运行）：
+完成下文安装后，用同一个 Python 安装可选检索依赖并构建索引（从仓库根运行；将 PDF 和 API 源码路径换成本机路径）：
 
 ```powershell
-$py = 'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe'
 & $py -m pip install -r requirements-rag.txt
 & $py -I -X utf8 scripts/build-pawnshop-rag.py `
   --pdf 'E:/BaiduNetdiskDownload/【深空当铺正式版】究极一图流攻略：揭开水商的全部奥秘！（V1.2）.pdf' `
   --api-docs 'D:/AI-Workspace/probably-stolen-apibridge-0.17.7/docs' `
-  --config 'D:/AI-Workspace/probably-stolen-mcp/config.json'
+  --config $config
 ```
 
 准备需要 `pdftotext` 和已经建好的离线 Wiki SQLite。构建读取指定 PDF 的正文页、选定 API 文档、离线 Wiki 和本仓库版本化规则卡；不会扫描实机日志、存档、授权目录或常用 DSH 会话。PDF 保留物理页码，图片/表格的关键结论仍以策展卡补充；API 文档保留文件及行号。构建首次才可下载固定提交的 **BGE-small-zh-v1.5** 权重；查询时用本机 CPU 对 512 维向量检索，不下载权重、不把查询发给嵌入服务。`lookup` 返回的摘录会进入当前 DSH 模型会话。
@@ -49,16 +48,29 @@ $py = 'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe'
 
 ## 安装与只读试用
 
+在本仓库根目录（含 `package.json`）运行，需 Python 3.11+：
+
+```powershell
+python -m venv .venv
+$repo = (Get-Location).Path
+$py = Join-Path $repo '.venv/Scripts/python.exe'
+$config = Join-Path $repo 'mcp/config.json'
+& $py -m pip install ./mcp
+if (-not (Test-Path -LiteralPath $config)) {
+    Copy-Item -LiteralPath 'mcp/config.example.json' -Destination $config
+}
+```
+
+`mcp/config.json` 只保存在本机。相对路径以这个文件所在的 `mcp/` 为准；如已克隆离线 Wiki 和 APIbridge 源码，请填各自的实际路径。没有 Wiki、索引、APIbridge 或正在运行的游戏，也能查询随仓库提供的规则卡和接口说明。实机还需另装游戏内 Mod，并按文档单独授权。
+
 1. 复制 `native-skill/pawnshop/SKILL.md` 到 `$DSH_HOME/skills/pawnshop/SKILL.md`（未设置 `$DSH_HOME` 时为 `~/.dsh/skills`）。也可放进当前仓库的 `.agents/skills/pawnshop/SKILL.md`，只在该仓库的聊天发现。
-2. 在 DSH 自带的设置中添加一个 **stdio MCP**，名称 `pawnshop`，工作目录为本仓库。Command 是能导入 `mcp` 和 `pawnshop_mcp` 的 Python，例如 `D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe`。Args 逐项填入：`-I`、`-X`、`utf8`、`D:/AI-Workspace/dsh-probably-stolen/bridge/skill_mcp.py`、`serve`、`--config`、`D:/AI-Workspace/probably-stolen-mcp/config.json`。也可用 `scripts/prepare-native-skill.py` 生成 DSH `--patch` 用的配置和技能文件；它不会覆盖不同的 Skill 文件或已有 overlay。**两种 MCP 挂载方式任选一种**，不要重复注册同名服务器，不要把测试 overlay 当成常用配置覆盖。
+2. 在 DSH 自带的设置中添加一个 **stdio MCP**，名称 `pawnshop`，工作目录为本仓库（`$repo` 的实际值）。Command 是 `$py` 的实际绝对路径。Args 逐项填入：`-I`、`-X`、`utf8`、`bridge/skill_mcp.py` 的绝对路径、`serve`、`--config`、`$config` 的实际绝对路径。也可用 `scripts/prepare-native-skill.py` 生成 DSH `--patch` 用的配置和技能文件；它不会覆盖不同的 Skill 文件或已有 overlay。**两种 MCP 挂载方式任选一种**，不要重复注册同名服务器，不要把测试 overlay 当成常用配置覆盖。
 3. 在普通聊天选择模型，输入 `/pawnshop 只查资料：什么时候该用试纸，什么时候可复用同批水质？`。未填 `--live-root` 时可查资料，不读写游戏，也不会新建存档。即使关闭游戏也能用。
 
 隔离的端到端验收（在仓库根运行，需要 DSH 账号已可使用指定模型）：
 
 ```powershell
-node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
-  'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe' `
-  'D:/AI-Workspace/probably-stolen-mcp/config.json'
+node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' $py $config
 ```
 
 验收创建独立的 Headless profile，不改常用 profile；使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。默认 `evidence.json` 只记录这些验收项；命令末尾加 `--api-guide` 可在同样的只读隔离模式验收 V1.2、单件报价字段、同批记忆和夜结接口，并额外导出公开答复供核对。不要分享原始会话日志或授权码。
@@ -101,6 +113,8 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 ### 实机复测入口
 
+以下是原验收机路径。使用仓库内的 MCP 安装时，请为 PowerShell 脚本显式传入 `-Python $py -Config $config`，并按需指定 `-Harness` 与 `-Game`；Node 入口同样需要填写本机的实际路径。
+
 一条命令启动新的 DSH 普通会话和具名 QA 档。游戏未开时启动原版（检测到对应的 Steam 安装和已运行客户端时走正常 Steam 启动），并只读等待主菜单；若已打开旧档或载档对话框，拒绝启动经营而不替用户退出（不改常用 DSH 配置、不加载旧档）：
 
 ```powershell
@@ -113,8 +127,8 @@ node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 ```powershell
 node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
-  'D:/AI-Workspace/probably-stolen-mcp/.venv/Scripts/python.exe' `
-  'D:/AI-Workspace/probably-stolen-mcp/config.json' `
+  'D:/AI-Workspace/dsh-probably-stolen/.venv/Scripts/python.exe' `
+  'D:/AI-Workspace/dsh-probably-stolen/mcp/config.json' `
   'E:/SteamLibrary/steamapps/common/Probably Stolen' --confirm-named-test --focus-supplier
 ```
 

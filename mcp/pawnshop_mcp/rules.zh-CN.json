@@ -1,0 +1,445 @@
+{
+  "schema_version": 1,
+  "status": "research_only_no_dispatch",
+  "created": "2026-11-23",
+  "game_target": "100-REV13",
+  "bridge_version": "0.17.7",
+  "bridge_commit": "20b7ccfcd7a6926bd74ff17601d9e864854c9d35",
+  "wiki_crawled": "2026-11-22",
+  "locale": "zh-hans",
+  "shared_guards": [
+    "付款、承诺与过夜前，比较当前完整观察的 session、slot、run、实际控件、报价和上下文；轻查询不授权动作。",
+    "控件或报价已过期则重新观察；invoked 不是业务成功；触发后未知只核对原 request_id 和当前后态，不产生第二次请求。",
+    "不使用开发模式、生成资源、读取隐藏答案或提供任意接口入口。仅在证据充分时标为已验证。"
+  ],
+  "cards": [
+    {
+      "id": "BUY-01",
+      "title": "引荐红魔鬼酿酒厂",
+      "policy": "现金部分以当次恩惠余额与报价核算，不让引荐侵蚀近期硬义务。",
+      "requires": [
+        "王尔德原版服务可用",
+        "当前人脉项目及一次性报价可见"
+      ],
+      "observe": [
+        "network.inspect",
+        "business.inspect"
+      ],
+      "native_candidates": [
+        "network.phone",
+        "network.dial",
+        "action.execute",
+        "network.select",
+        "network.purchase"
+      ],
+      "verification": [
+        "真实 BREWER 解锁事件",
+        "恩惠与实际钱包扣款",
+        "酒厂名片或原版通讯录入口"
+      ],
+      "unknown_policy": "先核原解锁和费用；原请求未明确失败前不再付款。",
+      "sources": [
+        "guides/joe-wild-starter-kits.md:109-123",
+        "guides/joe-wild-starter-kits.md:230-264"
+      ],
+      "test_status": "specific_route_pending"
+    },
+    {
+      "id": "BUY-02",
+      "title": "酒厂介绍、免费箱和后续订单",
+      "policy": "首次介绍与付费补货分开；把订单、实际到货和钱货结算作为不同事件。",
+      "requires": [
+        "引荐已核验",
+        "酒厂联系人实际可达",
+        "柜台与后续仓储空间足够"
+      ],
+      "observe": [
+        "network.inspect",
+        "trade.inspect",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "items.activate",
+        "network.phone",
+        "network.dial",
+        "action.execute",
+        "trade.stage",
+        "trade.wholesale"
+      ],
+      "verification": [
+        "首次免费箱实物，或付费补单原版确认",
+        "后续实际交付内容与数量",
+        "若批发，钱包、取得实物和账本一致"
+      ],
+      "unknown_policy": "号码尚未出现在通讯录时检查原版名片入口，不强拨或假定已订；未到货先核对确认与日历。",
+      "sources": [
+        "guides/joe-wild-starter-kits.md:253-264",
+        "guides/money-making.md:38-51"
+      ],
+      "test_status": "specific_route_pending"
+    },
+    {
+      "id": "BUY-03",
+      "title": "按展示类别吸客并按预算合法成交",
+      "policy": "按实报净收入和库存周转选货；展柜只引客，成交在柜台。",
+      "requires": [
+        "开门前确认吸引力与类别",
+        "买家和当前实例可售",
+        "已知预算时保证报价不超余额"
+      ],
+      "observe": [
+        "showcase.inspect",
+        "trade.inspect",
+        "business.inspect",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "showcase.move",
+        "shop.control",
+        "items.move",
+        "trade.select",
+        "trade.sell"
+      ],
+      "verification": [
+        "当前来客与卖品匹配",
+        "目标实例实际售出",
+        "实收和账本只记一次"
+      ],
+      "unknown_policy": "未知预算不是无限；风险未排清则不接受超预算确认。",
+      "sources": [
+        "guides/display-case-and-customers.md:92-108",
+        "guides/customer-requests.md:15-55",
+        "wiki/items-prices.md:187"
+      ],
+      "test_status": "live_named_normal_apprentice_starter_inventory_sales_0.17.8_candidate"
+    },
+    {
+      "id": "BUY-04",
+      "title": "支付周租",
+      "policy": "周租日优先识别真实业务选项；资金不足时不自动拒付。",
+      "requires": [
+        "当前原版房东与付款选项可见",
+        "应付含欠租",
+        "足够现金"
+      ],
+      "observe": [
+        "business.inspect",
+        "trade.inspect",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "action.execute"
+      ],
+      "verification": [
+        "精确实扣",
+        "欠租清零且周期重置",
+        "rent_cost 只记一次",
+        "次晨原版下期账单"
+      ],
+      "unknown_policy": "是否已扣款不明时停在原请求；不能用产品标价或库存补足现金。",
+      "sources": [
+        "guides/ending-and-buyout.md:17-42"
+      ],
+      "test_status": "live_named_normal_apprentice_first_rent_and_next_morning_0.17.8_candidate"
+    },
+    {
+      "id": "BUY-05",
+      "title": "向贸易委员会购买营业许可",
+      "policy": "捐赠、延期和枪械许可以及许可证基础估值都不代表取得营业许可。",
+      "requires": [
+        "当前原版贸易委员会官员",
+        "可达的购买许可选择及报价",
+        "当次付款资金和文件落位"
+      ],
+      "observe": [
+        "trade.inspect",
+        "documents.inspect",
+        "items.detail",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "action.execute"
+      ],
+      "verification": [
+        "该次实际扣款",
+        "新发营业许可证文件",
+        "可读时独立验证营业权益，另做冷载核对"
+      ],
+      "unknown_policy": "未见有效权益或文件则单列证据缺口，不以枪械许可字段替代；没有选项不等于已取得。",
+      "sources": [
+        "wiki/trade-board-official.md:15-35",
+        "guides/ending-and-buyout.md:55-86"
+      ],
+      "test_status": "live_probe_pending"
+    },
+    {
+      "id": "BUY-06",
+      "title": "向房东现金买断并验证结局",
+      "policy": "资产或余额达标不是通关；必须完成当前房东现金购店对白和原版买断结算。",
+      "requires": [
+        "当前无产权且不在按揭",
+        "原版房东及可达购物业选项",
+        "足够现金及实际房价一致"
+      ],
+      "observe": [
+        "business.inspect",
+        "trade.inspect",
+        "documents.inspect",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "action.execute"
+      ],
+      "verification": [
+        "可追溯的真实房款扣款",
+        "产权从无到有",
+        "房契交接",
+        "原版买断结算证据"
+      ],
+      "unknown_policy": "场景切换丢失部分观察时记录待核，不补点、不宣称通关；先存结算证据再考虑继续。",
+      "sources": [
+        "guides/ending-and-buyout.md:91-118",
+        "guides/all-endings.md"
+      ],
+      "test_status": "live_funded_fork_terminal_verified_deed_cold_load_and_natural_run_pending"
+    },
+    {
+      "id": "BUY-07",
+      "title": "安全关店并完成原版过夜",
+      "policy": "临时阻塞不是失败也不是过夜；睡眠周期总现金差额不能与其服务子项重复计账。",
+      "requires": [
+        "无待处理原版业务或高后果选项",
+        "保留财物已收妥",
+        "实际睡前费用可付"
+      ],
+      "observe": [
+        "trade.inspect",
+        "business.inspect",
+        "shop.report",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "shop.control",
+        "action.execute"
+      ],
+      "verification": [
+        "日数只推进一次",
+        "关店与翌日原版报告",
+        "钱包与已核验现金变化一致"
+      ],
+      "unknown_policy": "等待日历和夜结报告，原睡眠未明确未执行前不再次确认。",
+      "sources": [
+        "guides/theft-insurance-and-alarms.md",
+        "guides/joe-wild-starter-kits.md:204-224"
+      ],
+      "test_status": "live_named_normal_apprentice_native_insured_night_0.17.8_candidate"
+    },
+    {
+      "id": "BUY-08",
+      "title": "企业废弃物事件：接单与后续义务",
+      "policy": "仅在游戏内真实柜台尺寸、可用背包与夜间路线足够时考虑接单。新增报酬不是已完成处置或可重复收益。",
+      "requires": [
+        "当前原版企业废弃物管理员和确定桶数",
+        "已观察实际落位、携带容量与处置路线",
+        "已覆盖原版返还事件且不会遗弃其他物品"
+      ],
+      "observe": [
+        "trade.inspect",
+        "afterhours.inspect",
+        "storage.layout",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "action.execute",
+        "storage.open",
+        "items.move",
+        "afterhours.open",
+        "afterhours.choose_bag",
+        "afterhours.select",
+        "afterhours.travel",
+        "afterhours.return",
+        "afterhours.confirm_return"
+      ],
+      "verification": [
+        "实收与真实废料入库独立记录",
+        "选定背包实际携带至垃圾倾倒场",
+        "确认时地面仅有允许弃置的目标",
+        "返店核销指定物品；首次原版返还另验"
+      ],
+      "unknown_policy": "只看见接收选项不等于可以跳过；目前专用执行器暂停，不接收、不销毁、不重发。",
+      "sources": [
+        "wiki/corporate-waste-manager.md:26-33",
+        "guides/radioactive-waste.md:19-50"
+      ],
+      "test_status": "native_choices_observed_acceptance_and_disposal_pending"
+    },
+    {
+      "id": "WATER-01",
+      "title": "水商开局与铁锈水直供",
+      "policy": "普通水商选存款和管道畅通。以原版开局钱包、租金和实际龙头出水为准。直供不是成品，也不是付费采购。",
+      "requires": [
+        "确认原版配置",
+        "工业排放管连通",
+        "拥有并能取用空容器"
+      ],
+      "observe": [
+        "items.detail",
+        "items.targets",
+        "tools.read",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "items.use"
+      ],
+      "verification": [
+        "同一容器容量增加，钱包不变",
+        "未用试纸实测铁锈水"
+      ],
+      "unknown_policy": "不盲重发，不购买重复升级。",
+      "sources": [
+        "wiki/starting-traits.md",
+        "wiki/water-merchant.md",
+        "guides/water-purification.md"
+      ],
+      "test_status": "live_named_water_merchant_native_faucet_and_strip"
+    },
+    {
+      "id": "WATER-02",
+      "title": "分装净水、复测并对账",
+      "policy": "只卖实测与标签一致的基础水或更高档水。展柜水买家可能是双向交易者；需要有原版报价、未拒收且预算足够。",
+      "requires": [
+        "不同原水来源分批记录",
+        "终瓶用新试纸复测",
+        "当前顾客明示展柜水需求"
+      ],
+      "observe": [
+        "items.detail",
+        "tools.read",
+        "showcase.inspect",
+        "trade.inspect",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "items.use",
+        "labels.set",
+        "showcase.move",
+        "trade.sell"
+      ],
+      "verification": [
+        "净水器耐久变化与两端容量",
+        "最终瓶实测、贴标一致",
+        "同一瓶的实收及日结账本"
+      ],
+      "unknown_policy": "报价或钱物不明时不派发或不重发。",
+      "sources": [
+        "guides/water-purification.md",
+        "guides/display-case-and-customers.md",
+        "guides/buyer-inspection.md"
+      ],
+      "test_status": "live_named_water_merchant_faucet_batch_sold"
+    },
+    {
+      "id": "WATER-03",
+      "title": "水贩补货与可持续性",
+      "policy": "水霓虹招牌引进货；先测实际货品和报价，保留租金及夜费，再记录单件采购。将赠品、直供和付费来源分开。",
+      "requires": [
+        "自然出现水贩",
+        "同实例试纸结果与原价",
+        "留足租金和夜费"
+      ],
+      "observe": [
+        "trade.inspect",
+        "tools.read",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "items.use",
+        "trade.stage",
+        "trade.buy"
+      ],
+      "verification": [
+        "同一容器实得、实际扣款",
+        "后续同批制成品实际售出",
+        "整周实扣费用并核耗材更新"
+      ],
+      "unknown_policy": "访客到店不等于补货成功，付费入库也不证明盈利。",
+      "sources": [
+        "guides/water-purification.md",
+        "guides/money-making.md"
+      ],
+      "test_status": "full_paid_supply_cycle_pending"
+    },
+    {
+      "id": "WATER-04",
+      "title": "核对原瓶续装条件并保留店里容器",
+      "policy": "先认当前客瓶归属和容量；未拥有的瓶不可按普通倒液处理，未经验证不默认用店里瓶子代替。",
+      "requires": [
+        "客瓶实例归属和空满可证",
+        "当前合法交易入口及合格水样"
+      ],
+      "observe": [
+        "trade.inspect",
+        "items.detail",
+        "items.targets"
+      ],
+      "native_candidates": [],
+      "verification": [
+        "客人取回原瓶，店里原瓶保留且水量平衡",
+        "实际收款及账本；整瓶备选不是续装"
+      ],
+      "unknown_policy": "没有已验续装方式则保留己方瓶和水，不越权倒水或改归属。",
+      "sources": [
+        "wiki/bottles-and-containers.md:15-27"
+      ],
+      "test_status": "live_empty_customer_bottle_direct_refill_rejected_by_rev13"
+    },
+    {
+      "id": "WATER-05",
+      "title": "关卷帘门前清点并收清前后柜台",
+      "policy": "收纳自有物并复查两柜；不动展柜或顾客物品。清柜与原版夜间清洁、保险分别核对。",
+      "requires": [
+        "当前无顾客、队列归零",
+        "两柜完整快照及可用自有仓位"
+      ],
+      "observe": [
+        "trade.inspect",
+        "state.query",
+        "shop.ledger"
+      ],
+      "native_candidates": [
+        "items.move.preview",
+        "items.move",
+        "shop.control"
+      ],
+      "verification": [
+        "两柜在关门前复核为空",
+        "原属物品入库、展柜不变、钱包不变"
+      ],
+      "unknown_policy": "仓满、归属不明或效果未知时不自动关门过夜。",
+      "sources": [
+        "guides/janitorial-service.md:50-63"
+      ],
+      "test_status": "live_two_shifts_front_items_stored_both_counters_verified_empty"
+    },
+    {
+      "id": "WATER-06",
+      "title": "逐客双向判断与小额杂货周转",
+      "policy": "水单优先但不只做水单；分别判断顾客买与卖。允许用已核价的单件基础商品攒周转金，不挪用房租与夜费缓冲。",
+      "requires": [
+        "当前顾客的买卖方向、兴趣和限制；非滚动历史",
+        "可见单件自有货或顾客货、现场预算及原版报价",
+        "采购保留原版房租另加45信用点；日采购不超过40、未回收本金不超过60"
+      ],
+      "observe": ["trade.inspect", "state.query", "shop.ledger", "business.inspect"],
+      "native_candidates": ["trade.stage", "trade.buy", "trade.sell"],
+      "verification": [
+        "双向顾客分别有计划或不交易原因",
+        "单件身份和钱物变动对上夜结账本",
+        "只有同实例转售才记毛利；试收不是收入"
+      ],
+      "unknown_policy": "缺当前需求时重读；无预算、拒收、超限或来源不明时不成交。未知派发后态不重发。",
+      "sources": ["guides/customer-requests.md:18-61", "wiki/items-prices.md:71-98", "wiki/items-prices.md:224-261"],
+      "test_status": "live_named_water_merchant_staple_same_item_resale_verified"
+    }
+  ]
+}

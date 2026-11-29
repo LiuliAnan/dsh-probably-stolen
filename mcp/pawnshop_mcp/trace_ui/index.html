@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>水商决策台 · 深空当铺</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="appbar">
+    <div class="shell appbar-inner">
+      <a class="brand" href="/" aria-label="深空当铺调试台">
+        <div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M3 12h4l3-7 4 14 3-7h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <span>深空当铺 <small> / </small> 调试台</span>
+      </a>
+      <div class="appbar-right"><span class="local-tag">本地只读</span><span id="connection" class="connection" role="status"><i></i> 正在连接</span></div>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="page-title">
+      <div><div class="eyebrow"><span></span> WATER MERCHANT / DECISION TRACE</div><h1 id="page-title">水商决策台</h1><p>从攻略依据到原版回执，逐步核对每一次经营决策。</p></div>
+      <label class="run-picker" for="run-select"><span>观察记录</span><select id="run-select"><option value="">正在读取运行记录…</option></select></label>
+    </section>
+    <section class="run-line" aria-label="当前记录">
+      <span class="record-icon" aria-hidden="true">◉</span><b id="run-label">等待审计记录</b><span class="run-divider"></span><span id="run-status" class="run-status">—</span><span id="update" class="update">—</span>
+    </section>
+    <section class="stats" aria-label="已核实的经营数据">
+      <article class="metric"><span>游戏日</span><strong id="stat-day">—</strong><small>由审计／夜结记录推得</small></article>
+      <article class="metric"><span>最近已核实现金</span><strong id="stat-cash">—</strong><small>信用点 · 非利润</small></article>
+      <article class="metric"><span>已确认售水</span><strong id="stat-sales">—</strong><small>原版钱物后态</small></article>
+      <article class="metric"><span>已确认清柜</span><strong id="stat-cleanups">—</strong><small>落闸前两柜复查</small></article>
+    </section>
+    <div class="workspace">
+      <section class="panel timeline" aria-labelledby="timeline-title">
+        <div class="panel-head"><div><div class="eyebrow">01 / TIMELINE</div><h2 id="timeline-title">决策时间轴</h2></div><label class="follow"><input type="checkbox" id="follow" checked> 跟随最新</label></div>
+        <div class="toolbar">
+          <div class="tabs" aria-label="事件类型"><button type="button" data-mode="key" aria-pressed="true">关键事件</button><button type="button" data-mode="all" aria-pressed="false">全部</button><button type="button" data-mode="action" aria-pressed="false">原版动作</button><button type="button" data-mode="warn" aria-pressed="false">待核实</button></div>
+          <label class="day-filter"><span class="sr-only">按游戏日过滤</span><select id="day-select"><option value="">全部日期</option></select></label>
+        </div>
+        <div class="list-caption"><span id="list-count">—</span><label class="search"><span class="sr-only">搜索事件</span><svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="4.5" stroke="currentColor" stroke-width="1.5"/><path d="m12 12 4 4" stroke="currentColor" stroke-width="1.5"/></svg><input type="search" id="search" placeholder="搜客人姓名、事件、ID"></label></div>
+        <div id="events" class="events" aria-label="事件列表"><p class="empty">正在读取事件…</p></div>
+      </section>
+      <aside class="panel inspector" aria-labelledby="detail-title">
+        <div class="panel-head"><div><div class="eyebrow">02 / EVIDENCE</div><h2 id="detail-title">事件证据</h2></div><span class="local-tag">只读</span></div>
+        <div id="inspect" class="inspect"><p class="empty">选择一条事件查看证据。</p></div>
+      </aside>
+    </div>
+    <footer><span>数据来自本机审计和 MCP 规划记录；不显示模型内部思维链。</span><span>LOOPBACK / READ ONLY</span></footer>
+  </main>
+</body>
+</html>

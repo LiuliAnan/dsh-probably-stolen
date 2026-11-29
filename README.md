@@ -2,6 +2,8 @@
 
 > 本分支新增 **DSH 原生 `/pawnshop` Skill**，不需要安装下面的独立插件。安装、只读验证和实机边界见 [原生 Skill 使用说明](NATIVE-SKILL.zh-CN.md)。以下保留的是旧插件文档。
 
+`probably-stolen-mcp`（导入名 `pawnshop_mcp`）的 Python 源码已纳入本仓库的 [`mcp/`](mcp/)；不需要再克隆单独的 MCP 仓库。从仓库根目录在准备好的 Python 3.11+ 环境中运行 `python -m pip install ./mcp`，再按原生 Skill 使用说明配置 DSH。APIbridge Mod 仍独立安装。
+
 **当前开发包 `0.8.0-alpha.8` 将经营模型切为 DeepSeek-V4.1-Flash（`deepseek-account / deepseek-flash`）。** 普通 DSH 会话仍只读，旧整日 Python 代玩禁用。专用验收会话只暴露观察、查资料、单步动作三个工具；模型选择经营动作，Python 只投影可见状态、核验权限、执行模型所选单步并核对回执。独立新档入口保留；没有用新模型继续旧实机。
 
 [实机复现、已核验结果与未完成项](MODEL-LIVE.zh-CN.md) · [Gemini 主控设计](DESIGN-MODEL-PLAY.zh-CN.md) · [历史离线测试](MODEL-QA.zh-CN.md)。没有改常用 DSH profile、凭据或 APIbridge DLL。
