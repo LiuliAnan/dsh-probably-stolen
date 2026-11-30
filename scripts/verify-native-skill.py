@@ -18,6 +18,7 @@ BUDGET_BLOCKED_ITEM=run_path(str(REPO/'bridge'/'trade_evidence.py'))['budget_blo
 
 SHOWCASE=run_path(str(REPO/'bridge'/'showcase_evidence.py'))
 DECISION=run_path(str(REPO/'bridge'/'decision_evidence.py'))
+VIEW=run_path(str(REPO/'bridge'/'native_view.py'))
 
 
 def read(path):
@@ -68,9 +69,11 @@ def check_decision(record, args, snap, option, returned_sources, previous_offers
     for entry in model.get('deferred_items') or []:
         ref=entry['item_ref']; item=counter.get(ref)
         if item and item.get('owned') is False:
+            proof=DECISION['water_review_proof'](snap,entry)
             deferred.append({'model_reason':public_text(entry['reason'],credentials),'visible':visible_item(item),
                              'prior_same_visit_offer':previous_offers.get(ref),
-                             **({'water_basis':entry['water_basis']} if entry.get('water_basis') else {})})
+                             **({'water_basis':entry['water_basis']} if entry.get('water_basis') else {}),
+                             **({'depends_on_price':entry['depends_on_price'],'review_evidence':proof} if proof else {})})
     assert note['deferred_items']==deferred
     assert note['unmatched_item_count']==len(model.get('deferred_items') or [])-len(deferred)
     customer=snap['customer']; ref=option.get('item_ref')
@@ -417,17 +420,24 @@ def recover_clipped_action(text, audit_root, observation_audit):
     """DSH may save a middle-clipped display. Never follow the footer's filesystem path."""
     marker='\n\n[...]\n\n'
     head,sep,remainder=text.partition(marker)
-    assert sep and head.startswith('{\n') and len(head)>=1000, 'unrecognized clipped action'
+    assert sep and head.startswith('{') and len(head)>=1000, 'unrecognized clipped action'
     end=re.fullmatch(r'(?s)(.*)\n\n\(Omitted ([1-9][0-9]{0,7}) bytes\. Full formatted result stored at: [^\r\n]+\. Use read with offset[^\r\n]+ or grep this path to search within it\.\)',remainder)
     assert end, 'missing known DSH clipping footer'
     tail,omitted=end.groups()
-    dispatch,=re.findall(r'^  "dispatch_id": "(act-[a-f0-9]{32})",$',head,re.M)
-    obs_id,=re.findall(r'^    "observation_id": "(obs-[1-9][0-9]{0,9})",$',head,re.M)
+    pretty=head.startswith('{\n')
+    if pretty:
+        dispatch,=re.findall(r'^  "dispatch_id": "(act-[a-f0-9]{32})",$',head,re.M)
+        obs_id,=re.findall(r'^    "observation_id": "(obs-[1-9][0-9]{0,9})",$',head,re.M)
+    else:
+        dispatch,=re.findall(r'"dispatch_id":"(act-[a-f0-9]{32})",',head)
+        obs_id,=re.findall(r'"next_observation":\{"status":"observed","observation_id":"(obs-[1-9][0-9]{0,9})",',head)
     outcome=single(audit_root/dispatch,'skill-outcome')
     assert outcome['status']=='verified' and isinstance(outcome.pop('at'),str)
     full=outcome|{'dispatch_id':dispatch,'next':'use_new_observation','next_observation':{
         'status':'observed','observation_id':obs_id,'snapshot':observation_audit[obs_id]}}
-    formatted=json.dumps(full,ensure_ascii=False,indent=2)
+    if re.search(r'"view":\s*"compact-v1"',head):
+        full=VIEW['render_action'](full)
+    formatted=json.dumps(full,ensure_ascii=False,indent=2) if pretty else VIEW['wire_json'](full)
     assert formatted.startswith(head) and formatted.endswith(tail) and len(tail)>=1000, 'retained result fragments diverge from local audit'
     assert len(formatted.encode())-len(head.encode())-len(tail.encode())==int(omitted), 'clipped byte count differs from local audit'
     return full
@@ -477,26 +487,34 @@ def showcase_checks(observations, actions):
                 ref=item['item_ref']
                 assert ref not in offers, 'a known blocked instance was offered for showcase stocking'
                 blocked.add(ref)
-    purchases={}; displayed={}; chains=[]
+    purchases={}; displayed={}; chains=[]; lot_chains=[]
     def day(row):
         return row.get('decision',{}).get('observed',{}).get('day')
+    def purchase_lineage(ref, buy, show):
+        return {'item_ref':ref,'item':buy['item'],'bought_day':buy['bought_day'],'displayed_day':day(show)} | (
+            {'paid_for_whole_lot':buy['paid_for_whole_lot']} if 'paid_for_whole_lot' in buy else {'paid':buy['paid']})
     for row in actions:
         action=row['action']; ref=row.get('item_ref')
         if action=='buy_one':
-            purchases[ref]=row
+            purchases[ref]={'item':row.get('item'),'paid':row['price'],'bought_day':day(row)}
+        elif action=='buy_wholesale':
+            for member in row['lot_members']:
+                purchases[member['item_ref']]={'item':member.get('item'),'paid_for_whole_lot':row['price'],
+                                              'bought_day':day(row)}
         elif action=='display_item' and ref in purchases:
             displayed[ref]=row
         elif action=='sell_one':
             buy,show=purchases.pop(ref,None),displayed.pop(ref,None)
             if buy is not None and show is not None:
-                chains.append({'item_ref':ref,'item':buy.get('item'),'paid':buy['price'],'received':row['price'],
-                               'bought_day':day(buy),'displayed_day':day(show),'sold_day':day(row)})
-    unsold=[{'item_ref':ref,'item':purchases[ref].get('item'),'paid':purchases[ref]['price'],
-             'bought_day':day(purchases[ref]),'displayed_day':day(show)} for ref,show in displayed.items()]
+                series=lot_chains if 'paid_for_whole_lot' in buy else chains
+                series.append(purchase_lineage(ref,buy,show)|{'received':row['price'],'sold_day':day(row)})
+    unsold=[purchase_lineage(ref,purchases[ref],show) for ref,show in displayed.items()]
     return {'distinct_instances_with_native_blocked_placement':len(blocked),
             'verified_stock_moves':sum(r['action']=='display_item' for r in actions),
             'same_instance_purchase_display_resale':chains,
-            'same_instance_purchase_display_without_sale_receipt':unsold}
+            'same_instance_purchase_display_without_sale_receipt':[r for r in unsold if 'paid' in r],
+            'wholesale_member_display_resale':lot_chains,
+            'wholesale_member_display_without_sale_receipt':[r for r in unsold if 'paid_for_whole_lot' in r]}
 
 
 def opening_plan_checks(actions):
@@ -597,6 +615,31 @@ def supplier_water_cycles(actions, observations):
         elif kind=='sell_one' and ref in tracked:
             tracked.pop(ref)['sold']=action['price']
     return receipts
+
+
+def supplier_review_checks(actions, observations):
+    """Separate quote-backed reviews, independently cited facts and legacy notes."""
+    bases=Counter(); decisions=0; legacy=0; avoided_quotes=0
+    for action in actions:
+        if action['action']!='dismiss_guest':
+            continue
+        snap=observations.get(action.get('observation_id'),({},None))[0]
+        items={r['item_ref']:r for r in snap.get('supplier_water',{}).get('candidates',[])}
+        if not items:
+            continue
+        for note in action.get('decision',{}).get('model_summary',{}).get('deferred_items',[]):
+            if (ref:=note['visible']['item_ref']) not in items:
+                continue
+            if not (proof:=note.get('review_evidence')):
+                legacy+=1
+                continue
+            decisions+=1
+            bases[proof['basis']]+=1
+            quoted=any(type(items[ref].get(k)) is int for k in ('current_native_price','last_seen_same_visit_price'))
+            if not note['depends_on_price'] and not quoted:
+                avoided_quotes+=1
+    return {'matched_current_ticket_evidence':decisions,'basis_counts':dict(bases),
+            'price_independent_without_single_quote':avoided_quotes,'legacy_notes_without_bound_evidence':legacy}
 
 
 def supplier_quote_coverage(observations, actions):
@@ -735,11 +778,16 @@ def summarize(work):
                         else 'HOST_ERROR_UNCLASSIFIED')
     if 'terminalErrorCode' in run:
         assert run['terminalErrorCode']==terminal_error
-    model = read(REPO/'reference'/'model-route.json')
+    # Check against the launcher overlay, not today's default or the response itself.
+    config, = (row['config'] for row in read(work/'overlay.json') if row.get('id')=='agent-default-model')
+    model = {key:config[key] for key in ('provider','model')}
+    assert all(isinstance(value,str) and value for value in model.values()), 'invalid launch model route'
     blocks = {}
     call_sequences = {}
     retrieval_audit = RetrievalAudit()
     for journal_order,event in enumerate(events):
+        if event['type']=='compaction/summary':
+            assert all(event['data'].get(k)==v for k,v in model.items()), 'unexpected compaction model route'
         if event['type']!='assistant/message':
             continue
         msg=event['data']['message']
@@ -776,6 +824,7 @@ def summarize(work):
     checked=[]
     receipts=set()
     embedded_observations=0
+    detail_reads=0
     embedded_ids=set()
     used_embedded_ids=set()
     recovered_clipped_actions=0
@@ -787,9 +836,13 @@ def summarize(work):
 
     def record_observation(out,step,*,embedded=False):
         nonlocal current,visit,last_offers,embedded_observations
-        snap=out['snapshot']
         current=out['observation_id']
-        assert snap==observation_audit[current], 'journal and local observation diverged'
+        snap=observation_audit[current]
+        expected=snap
+        if 'view' in out:
+            assert out['view']==VIEW['VIEW'], 'unknown model observation view'
+            expected=VIEW['render_observation']({'status':'observed','snapshot':snap})['snapshot']
+        assert out['snapshot']==expected, 'journal and local observation diverged'
         observations[current]=(snap,step)
         if protection:=snap.get('night',{}).get('opening_protection'):
             assert protection.get('source')=='verified_native_morning_report' and protection['report_day']==snap['day']
@@ -813,7 +866,7 @@ def summarize(work):
                 assert item.get('visible_trade_evidence')==(facts if any(v is not None for v in facts.values()) else None)
             if any(o['kind']=='open_shop' for o in snap['options']):
                 assert snap['opening_stock']==DECISION['opening_stock'](snap)
-        if snap.get('guest_and_water_evidence_version')==1:
+        if snap.get('guest_and_water_evidence_version') in (1,2):
             assert snap.get('guest_evidence')==DECISION['guest_evidence'](snap)
             expected_water=DECISION['supplier_water_candidates'](snap) if snap['customer'].get('intent') in ('SELL','SELLNBUY') else None
             assert snap.get('supplier_water')==expected_water
@@ -905,6 +958,11 @@ def summarize(work):
             continue
         if tool==PREFIX+'observe' and out.get('status')=='observed':
             record_observation(out,data['step'])
+        elif tool==PREFIX+'observe' and out.get('status')=='observation_detail':
+            args=json.loads(raw_args)
+            assert args['observation_id']==current==out['observation_id'], 'detail used a different observation'
+            assert out==VIEW['detail'](observations[current][0],current,args['section'],args.get('item_ref'),args.get('page',1)), 'journal detail diverged from local observation'
+            detail_reads+=1
         if tool!=PREFIX+'act':
             continue
         args=json.loads(raw_args)
@@ -959,7 +1017,11 @@ def summarize(work):
                 assert not dispatch and attempted==current and attempted in observations
                 snap=observations[attempted][0]
                 assert any(o['option_id']==attempt_option and o['kind']=='dismiss_guest' for o in snap['options'])
-                assert out['missing_item_refs']==DECISION['missing_water_reviews'](snap,args['decision'].get('deferred_items',[]))
+                missing=DECISION['missing_water_reviews'](snap,args['decision'].get('deferred_items',[]))
+                assert out['missing_item_refs']==missing
+                if snap.get('guest_and_water_evidence_version')==2:
+                    assert out['review_evidence']=={r['item_ref']:r['review_evidence']
+                        for r in snap['supplier_water']['candidates'] if r['item_ref'] in missing}
             if entry['code']=='stale_native_fixture_refresh':
                 assert dispatch and opt['kind'] in ('fill_water','drain_water')
                 sent=single(audit,'dispatch-intent'); receipt=single(audit,'dispatch-receipt')
@@ -1100,7 +1162,7 @@ def summarize(work):
         # Directly inspect what was visible just before each game action.
         customer=snap['customer']
         if out['kind']=='dismiss_guest':
-            if snap.get('guest_and_water_evidence_version')==1:
+            if snap.get('guest_and_water_evidence_version') in (1,2):
                 assert not DECISION['missing_water_reviews'](snap,args['decision'].get('deferred_items',[]))
             assert customer['arrived'] and customer['greeting_started'] and not snap['readiness']['negotiation_open']
             if 'trade_panel_observed' in customer:
@@ -1243,6 +1305,8 @@ def summarize(work):
                 row['memory_seen_on_later_day']=True
             if kit_closed and step>=kit_closed['model_step'] and not lab.get('active'):
                 row['memory_seen_after_kit_closed']=True
+    if 'detailReads' in run:
+        assert run['detailReads']==detail_reads, 'detail count differs from launcher result'
     return {'slot':run['slot'],'model':model,'skill_injected':True,'pending':run['pending'],
             'finished':run['finished'],'ending':run.get('ending'),'terminal_error_code':terminal_error,
             'compacted_display_results':compacted_results,'telemetry_recovered_from_originals':recovered_telemetry,
@@ -1250,6 +1314,7 @@ def summarize(work):
             'lookups':sum(e['type']=='tool/result' and blocks.get(e['data']['message']['toolCallId'],('',''))[0]==PREFIX+'lookup' for e in events) if recovered_telemetry else run['lookups'],
             'observations':sum(e['type']=='tool/result' and blocks.get(e['data']['message']['toolCallId'],('',''))[0]==PREFIX+'observe' for e in events) if recovered_telemetry else run['observations'],
             'retrieval_audit':retrieval_audit.summary(),
+            'observation_detail_reads':detail_reads,
             'follow_up_observations':embedded_observations,'follow_up_tickets_used':len(used_embedded_ids),
             'occlusion_checks':{'observed_single_buttons':len(obscured_quotes),
                 'observed_single_options':sum(any(o['kind']==kind for o in snap['options']) for snap,kind in obscured_quotes),
@@ -1265,6 +1330,7 @@ def summarize(work):
             'nonverified_actions':dict(Counter(r.get('code') or r['status'] for r in journal_actions if r['status']!='verified')),
             'night':after_night,'nights':nights,'authorized_days':days,'supplier_lots':list(supplier_lots.values()),'actions':checked,
             'supplier_quote_coverage':supplier_quote_coverage(observations.values(),checked),
+            'supplier_review_checks':supplier_review_checks(checked,observations),
             'guest_discoveries':guest_discoveries(observations,checked),
             'supplier_water_cycles':supplier_water_cycles(checked,observations),
             'hydra_sales':hydra_sales(checked),
@@ -1332,6 +1398,11 @@ def markdown(report):
                           '陈列先于出售，不证明陈列产生了该顾客。',''])
         for row in shelf.get('same_instance_purchase_display_without_sale_receipt',[]):
             lines.extend([f"- {text(row['item'])}（{text(row['item_ref'])}）：付 {row['paid']}，已核实上架，本轮没有同件售出回执。",''])
+        for row in (*shelf.get('wholesale_member_display_resale',[]),*shelf.get('wholesale_member_display_without_sale_receipt',[])):
+            ending=(f"第 {row['sold_day']} 天实收 {row['received']}" if 'received' in row else '本轮无同件售出回执')
+            lines.extend([f"- 批发成员 {text(row['item'])}（{text(row['item_ref'])}）：第 {row['bought_day']} 天整批实付 "
+                          f"{row['paid_for_whole_lot']}（不分摊单件），第 {row['displayed_day']} 天上架；{ending}。"
+                          '先陈列后成交不证明引来了该客。',''])
     if plans:=report.get('opening_plan_checks'):
         lines.extend(['## 开店前回款安排与后续实际成交',''])
         for row in plans:
@@ -1435,6 +1506,10 @@ def markdown(report):
                          f"中止追溯的操作 {text(row['contents_changed_by'])}。")
         lines.append('')
     lines.extend(['## 卖水货品',''])
+    if review:=report.get('supplier_review_checks'):
+        lines.extend([f"送客时有同票据事实的逐件判断 {review['matched_current_ticket_evidence']}；"
+                      f"未询价、确实引用了非报价证据 {review['price_independent_without_single_quote']}；"
+                      f"历史仅有文字分类 {review['legacy_notes_without_bound_evidence']}。",''])
     for lot in report['supplier_lots']:
         lines.append(f"- {text(lot['item_ref'])} · {text(lot['item'])} · {text(lot['declared_label'])} · "
                      f"外观：{text(lot['appearance'])}；原版单价：{text(lot['native_quotes'] or None)}；"
@@ -1506,6 +1581,8 @@ def markdown(report):
                 lines.append(f"- 未选 {text(v['label'])}（{text(v['item_ref'])}）：模型判断：{text(skip['model_reason'])}。")
                 facts=v.get('visible_trade_evidence',{})
                 reading=facts.get('same_batch_reading')
+                if proof:=skip.get('review_evidence'):
+                    lines.append(f"  - 本票据核验引用：{text(proof)}；拒绝是否取决于价格：{text(skip['depends_on_price'])}。")
                 lines.append(f"  - 原版证据：{text(v.get('price_evidence',{}).get('state'))}；"
                              f"当前单价 {text(v['native_offer'])}；同访次历史单价 {text(skip['prior_same_visit_offer'])}；"
                              f"提示估值（非报价）{text(facts.get('tooltip_estimated_value'))}；"

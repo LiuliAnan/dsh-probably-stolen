@@ -109,6 +109,65 @@ class DecisionEvidence(unittest.TestCase):
         info['last_seen_same_visit_price']=0
         self.assertFalse(fn(snap,[note]))
 
+    def test_430_replay_estimate_is_not_a_quote_or_concrete_quality_risk(self):
+        def water(ref,grade,assessment):
+            return {'item_ref':ref,'owned':False,'label':'瓶装水（大）','count':1,
+                    'visible_tooltip':f'[水]\n预估价值：134，基础价值：89\n2000 ml / 2000 ml\n[标签] {grade}\n[标签] 受供水危机影响，水的市场价格发生了变动',
+                    'water_appearance':{'available':True,'assessment':assessment}}
+        first=water('untested_a','基础水','no_obvious_discoloration')
+        second=water('untested_b','基础水','ambiguous_dark_tint')
+        rust=water('rust','铁锈水','discolored')|{'price_evidence':{'last_seen_same_visit_price':44}}
+        stock=water('own','铁锈水','discolored')|{'owned':True}
+        stock['visible_tooltip']=stock['visible_tooltip'].replace('2000 ml / 2000 ml','2200 ml / 6000 ml')
+        snap={'guest_and_water_evidence_version':2,'counter':[first,second,rust], 'inventory':[stock],
+              'production':{'tools':[{'label':'海德拉科技微型净水器','item_ref':'hydra','durability':[15,100]}]},
+              'options':[{'kind':'stage_for_quote','item_ref':i['item_ref']} for i in (first,second,rust)],
+              'negotiation':{'wholesale_total':152}}
+        snap['supplier_water']=E['supplier_water_candidates'](snap)
+        self.assertEqual([r['review_evidence'] for r in snap['supplier_water']['candidates'][:2]],[[],[]])
+        self.assertEqual(snap['supplier_water']['candidates'][0]['declared_label_only'],'基础水')
+        fake=[{'item_ref':ref,'reason':'估值134利润薄，可能是幽灵水','depends_on_price':price,
+               'water_basis':basis,'evidence_key':key} for ref,basis,price,key in (
+                   ('untested_a','specific_quality_risk',False,'water_visible_discoloration'),
+                   ('untested_b','single_price',True,'single_price'))]
+        keep={'item_ref':'rust','reason':'已有同用途2200mL，耐久只有15点','depends_on_price':False,
+              'water_basis':'sufficient_alternative_stock','evidence_key':'stock:own'}
+        self.assertEqual(E['missing_water_reviews'](snap,[*fake,keep]),['untested_a','untested_b'])
+        self.assertEqual(E['water_review_proof'](snap,keep)['volume_ml'],2200)
+        self.assertIsNone(E['water_review_proof'](snap,keep|{'depends_on_price':True}))
+        self.assertIsNone(E['water_review_proof'](snap,keep|{'evidence_key':'stock:someone_else'}))
+        self.assertIn('rust',E['missing_water_reviews'](snap,[*fake,keep,keep]))
+        self.assertIsNone(E['water_review_proof'](snap,keep|{'item_ref':'untested_a'}))
+        self.assertEqual(E['water_review_proof'](snap,keep|{'water_basis':'processing_constraint',
+                             'evidence_key':'hydra_whole_bottle_limit'})['best_visible_hydra_durability'],15)
+        first['price_evidence']={'current_native_price':0,'last_seen_same_visit_price':52}
+        second['water_memory']={'available':True,'evidence':{'tested':'幽灵水'}}
+        snap['supplier_water']=E['supplier_water_candidates'](snap)
+        self.assertEqual(E['water_review_proof'](snap,fake[0]|{'depends_on_price':True,'water_basis':'single_price',
+                             'evidence_key':'single_price'})['price'],0)
+        self.assertEqual(E['water_review_proof'](snap,fake[1]|{'depends_on_price':False,'water_basis':'specific_quality_risk',
+                             'evidence_key':'water_test_conflict'})['tested'],'幽灵水')
+
+    def test_quote_path_and_unknown_equipment_are_not_price_independent_evidence(self):
+        row={'item_ref':'raw','owned':False,'label':'瓶装水（大）','count':1,
+             'visible_tooltip':'[水]\n2000 ml / 2000 ml\n[标签] 铁锈水'}
+        snap={'guest_and_water_evidence_version':2,'counter':[row],
+              'guest_evidence':{'counter_complete':True},
+              'staging_gate':{'state':'no_panel_or_staged_item'}, 'options':[]}
+        def keys():
+            [proofs]=[r['review_evidence'] for r in E['supplier_water_candidates'](snap)['candidates']]
+            return [p['key'] for p in proofs]
+        self.assertEqual(keys(),['no_visible_quote_path'])
+        snap['guest_evidence']['counter_complete']=False
+        self.assertEqual(keys(),[])
+        snap['guest_evidence']['counter_complete']=True
+        snap['staging_gate']['state']='back_occupied'
+        self.assertEqual(keys(),[])
+        snap['staging_gate']['state']='no_panel_or_staged_item'
+        snap['options']=[{'kind':'stage_for_quote','item_ref':'raw'}]
+        snap['production']={'tools':[{'label':'海德拉科技微型净水器','item_ref':'tool','durability':[None,100]}]}
+        self.assertEqual(keys(),[])
+
     def test_grade_tag_survives_extra_market_notice_but_cannot_pick_between_grades(self):
         parse=E['water_label_from_tooltip']
         banner='\n<color=#eee>[标签] </color>受供水危机影响，水的市场价格发生了变动'

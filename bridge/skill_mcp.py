@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from mcp.server.fastmcp import FastMCP
-from mcp.types import ToolAnnotations
+from mcp.types import TextContent, ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 from pawnshop_mcp.bridge import Game
 from pawnshop_mcp.settings import Settings
@@ -24,9 +24,10 @@ from pawnshop_mcp.shift import Audit, Review
 if __name__=='__main__':
     sys.path.insert(0,str(Path(__file__).resolve().parent))
 from decision_evidence import (guest_evidence, missing_water_reviews, opening_context, opening_plan_valid,
-                               opening_stock, supplier_water_candidates, visible_trade_evidence, wholesale_comparison)
+                               opening_stock, supplier_water_candidates, visible_trade_evidence, water_review_proof, wholesale_comparison)
 from model_actions import ModelShift, reject
 from native_reference import action_help, lookup_native
+from native_view import detail, render_action, render_observation, wire_json
 from item_prices import lookup_price
 from rag import DEFAULT_INDEX, DEFAULT_MODEL_CACHE, Rag
 from observe import main as lookup_sources
@@ -49,7 +50,9 @@ class DeferredItem(BaseModel):
     item_ref: str = Field(pattern=r'^i-[a-f0-9]{12}$')
     reason: str = Field(min_length=1,max_length=160,description='本件未买的依据，例：实价、净化耐久/替代原料、销路或无法询价的具体条件。')
     water_basis: Literal['single_price','sufficient_alternative_stock','no_viable_outlet','processing_constraint','specific_quality_risk','quote_unavailable']|None = Field(
-        default=None,description='送客时给 supplier_water 每件未买的水选择理由。价差是理由须用 single_price 并有本件报价；仅批发不值不能替代逐件判断。')
+        default=None,description='照抄本件 review_evidence 中所选事实的 basis；供水送客不能只填分类。')
+    depends_on_price: bool|None = Field(default=None,strict=True,description='本件拒绝会随实价而改变则 true，并引用 single_price；false 必须写明即使低价也成立的独立事实。')
+    evidence_key: str|None = Field(default=None,max_length=80,description='照抄本件 supplier_water.candidates[].review_evidence 的 key。估值、别件价格和批发价不能当单件证据。')
 
 
 class OpeningPlan(BaseModel):
@@ -274,7 +277,7 @@ class SkillRun:
                 aliases=self.ticket_options(snapshot,options)
                 self.record_offers(snapshot)
                 self.attach_trade_facts(snapshot)
-                snapshot['guest_and_water_evidence_version']=1
+                snapshot['guest_and_water_evidence_version']=2
                 if (guest:=guest_evidence(snapshot)) is not None:
                     snapshot['guest_evidence']=guest
                 if (snapshot.get('customer',{}).get('intent') in ('SELL','SELLNBUY')
@@ -289,6 +292,19 @@ class SkillRun:
             except ERRORS:
                 self.ticket=None
                 return reject('native_observation_unavailable')
+
+    def inspect_observation(self,lease,observation_id,section,item_ref=None,page=1):
+        """Read details from a valid ticket, without touching the game or extending the lease."""
+        with self.mutex:
+            if self.root is None:
+                return {'status':'reference_only','available':False,'reason':'no_live_root_configured'}
+            if self.frozen():
+                return reject('run_frozen')
+            if not self.match_lease(lease):
+                return reject('skill_lease_required')
+            if self.ticket is None or self.ticket[0]!=observation_id or self.ticket[1]<=self.clock():
+                return reject('observation_detail_ticket_stale')
+            return detail(self.ticket[3],observation_id,section,item_ref,page)
 
     def remember_sources(self,sources):
         with self.mutex:
@@ -393,9 +409,11 @@ class SkillRun:
             if not visible or visible.get('owned') is not False:
                 unmatched+=1
                 continue
+            proof=water_review_proof(snapshot,note.model_dump())
             deferred.append({'model_reason':self.redact(note.reason),'visible':item_evidence(visible),
                              'prior_same_visit_offer':self.visit_offers.get(note.item_ref),
-                             **({'water_basis':note.water_basis} if note.water_basis else {})})
+                             **({'water_basis':note.water_basis} if note.water_basis else {}),
+                             **({'depends_on_price':note.depends_on_price,'review_evidence':proof} if proof else {})})
         opening={}
         if selected['kind']=='open_shop':
             opening['opening_context']=opening_context(snapshot)
@@ -465,7 +483,11 @@ class SkillRun:
             if option_id.startswith('dismiss_guest:') and (missing:=missing_water_reviews(
                     observed,[n.model_dump() for n in decision.deferred_items])):
                 return self.deny('supplier_water_review_required',observation_id,option_id)|{
-                    'next':'choose_from_current_observation','missing_item_refs':missing}
+                    'next':'choose_from_current_observation','missing_item_refs':missing,
+                    'review_evidence':{r['item_ref']:r['review_evidence'] for r in observed['supplier_water']['candidates']
+                                       if r['item_ref'] in missing},
+                    'instruction':'Quote this exact item if price matters or no price-independent evidence applies; '
+                                  "otherwise copy that item's evidence key and explain the independent reason."}
             self.last_consumed=observation_id
             self.ticket=None
             try:
@@ -623,10 +645,37 @@ def reference_family(row):
     return 'other'
 
 
+def inline_tool_schema(schema):
+    """Publish self-contained input schemas; provider adapters may strip $defs."""
+    definitions=schema.get('$defs',{})
+
+    def expand(value):
+        if isinstance(value,list):
+            return [expand(item) for item in value]
+        if not isinstance(value,dict):
+            return value
+        fields={k:expand(v) for k,v in value.items() if k not in ('$ref','$defs')}
+        ref=value.get('$ref')
+        if ref is None:
+            return fields
+        prefix='#/$defs/'
+        if not ref.startswith(prefix) or ref[len(prefix):] not in definitions:
+            raise ValueError('unsupported tool schema reference')
+        return expand(definitions[ref[len(prefix):]])|fields
+
+    return expand(schema) if definitions else schema
+
+
+class PawnshopMCP(FastMCP):
+    async def list_tools(self):
+        return [tool.model_copy(update={'inputSchema':inline_tool_schema(tool.inputSchema)})
+                for tool in await super().list_tools()]
+
+
 def make_server(settings,root=None,*,rag=None):
     run=SkillRun(settings,root)
     rag=Rag() if rag is None else rag
-    server=FastMCP('Pawnshop DSH native skill',instructions=(
+    server=PawnshopMCP('Pawnshop DSH native skill',instructions=(
         'Local game API adapter, not an agent. Use the pawnshop skill in the current DSH conversation. '
         'Lookup is reference only; look up api:<kind> for the effect and limits of an action. '
         'Native tools need a separate local one-use grant. '
@@ -674,15 +723,26 @@ def make_server(settings,root=None,*,rag=None):
                 else 'reference_no_match')
         return {'status':status,'retrieval':retrieval,'sources':sources}
 
-    @server.tool(annotations=CLAIM)
-    def observe(lease:str|None=None,activation_code:str|None=None)->dict:
-        """读原版现场、单次票据、可用选项与每种动作的 action_help。仅在用户明确给新档授权码时绑定；绑定不写游戏。"""
-        return run.observe(lease,activation_code)
+    @server.tool(annotations=CLAIM,structured_output=False)
+    def observe(lease:str|None=None,activation_code:str|None=None,observation_id:str|None=None,
+                section:Literal['inventory','counter','action_help','run_context']|None=None,
+                item_ref:Annotated[str,Field(pattern=r'^i-[a-f0-9]{12}$')]|None=None,
+                page:Annotated[int,Field(strict=True,ge=1,le=10_000)]=1)->list[TextContent]:
+        """默认读精简现场及完整选项并发新票据。只在明确授权后用 activation_code。带 lease、当前 observation_id 和 section 是按需读已有票据细节（可按 item_ref 或 page），不刷新现场、权限或票据。"""
+        if section is not None:
+            out=(reject('invalid_observation_detail') if activation_code is not None or observation_id is None
+                 else run.inspect_observation(lease,observation_id,section,item_ref,page))
+        elif observation_id is not None or item_ref is not None or page!=1:
+            out=reject('invalid_observation_detail')
+        else:
+            out=render_observation(run.observe(lease,activation_code))
+        return [TextContent(type='text',text=wire_json(out))]
 
-    @server.tool(annotations=STEP)
-    def act(lease:str,observation_id:str,option_id:str,reason:str|None=None,decision:DecisionSummary|None=None)->dict:
-        """选最新观察返回的一个 option_id，核对它实际改变什么，提交公开理由 reason 与 decision 的备选/未知；reason 可放在 decision 内，不能给两份不同理由。详见 lookup 的 api:<kind>；未知回执冻结。"""
-        return run.act(lease,observation_id,option_id,reason,decision)
+    @server.tool(annotations=STEP,structured_output=False)
+    def act(lease:str,observation_id:str,option_id:str,reason:str|None=None,decision:DecisionSummary|None=None)->list[TextContent]:
+        """选最新观察的一个 option_id，提交公开理由及备选/未知；可在 decision 提交 reason，不能给两份不同理由。有 next_observation 就用新票据，未知回执立即停。动作详解查 api:<kind>。"""
+        out=render_action(run.act(lease,observation_id,option_id,reason,decision))
+        return [TextContent(type='text',text=wire_json(out))]
 
     return server
 

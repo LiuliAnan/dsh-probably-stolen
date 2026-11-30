@@ -6,14 +6,14 @@
 
 | 层 | 职责 |
 | --- | --- |
-| **当前 DSH 普通聊天** | 用户发 `/pawnshop …`，宿主注入技能正文；模型在同一个会话评估每位顾客、报价、库存、开支与下一步。建议选择 `DeepSeek-V4.1-Flash`（`deepseek-account / deepseek-flash`）。没有专用 Agent，也没有另一套模型客户端。 |
+| **当前 DSH 普通聊天** | 用户发 `/pawnshop …`，宿主注入技能正文；模型在同一个会话评估每位顾客、报价、库存、开支与下一步。使用 **4Router → `deepseek-v4.1-flash`**（`4router / deepseek-v4.1-flash`），不是 DeepSeek 官方线路。没有专用 Agent，也没有另一套模型客户端。 |
 | **文件 Skill** | `native-skill/pawnshop/SKILL.md` 是短版玩法和查阅路标：区分同名水，优先评估卖水客，利用开局来源和同批测量节约试纸，考虑食品/日用品周转，以及逐客收柜和关店检查。它只在用户显式调用时加载，不自动开始游戏。 |
 | **知识层** | `reference/water-field.json` 的规则卡、V1.2 策展摘录、历史实测与离线简中 Wiki 按需查询。攻略、历史价格、同批观察与当前原版报价的来源分别标记；规则卡不是整份 PDF 的全文替代。 |
 | **本地 MCP** | `lookup` 查资料；`observe` 投影可见现场与当前选项；`act` 只执行模型选中的一项并核对原版回执。不替模型选瓶、出价、买卖、结算或重试，不开放通用游戏命令。 |
 
 ## 原版接口如何给模型看
 
-- `observe`（以及 `act.next_observation`）返回本轮 `options`，另按可见 `kind` 返回一条简短 `action_help`。它只解释效果，不新增/删除选项、排序或自动操作；例如解释摆后柜只是询价准备，不是成交。全部可投影动作的效果、限制、核验和对应 APIbridge 操作名见 `reference/native-actions.json`。
+- `observe`（以及 `act.next_observation`）默认返回 `compact-v1`：保留本轮**本轮允许的全部原版选项**、实时报价、柜面货、同批水质证据、当前生产/试纸/设备状态；库存在原版可见时给索引和关键字段，不重复发送每件物品的长提示和图像元数据。查细节用 `observe(lease, observation_id, section="inventory"|"counter", item_ref=…)`；省略 `item_ref` 时一次至多 8 件，可用 `page` 翻页。`action_help`、`run_context` 也可按 `section` 单独查询。读取已发票据不会发新票、延长有效期或访问游戏；已过期/消费必须先重新观察。完整原版观察仍留在本地审计；独立核验器会比对模型收到的投影与按需读的详情。全部动作的效果、限制、核验和 APIbridge 操作名见 `reference/native-actions.json`。
 - `lookup(kind="section", query="api:stage_for_quote")` 是只读接口说明，不能取得操作票据。`api:tools` 解释三个 MCP 工具，`api:evidence` 说明可见证据，`api:scope` 区分当前 Skill 与原始桥接能力。看见选项才可执行，不为覆盖动作而营业。不向模型开放通用底层调用。
 - `lookup(kind="section", query="guide-v1.2:index")` 从 V1.2（PDF 对应 Rev116）按页查开局、卖家/水管、处理工具、台式生产、顾客/预算、自动售水、配平和成长路线。页码与原始来源保留。攻略里的机型/配方/预期价不保证当前原版可用；不要把未投影的配方、自动转运、特殊议价或模组升级说成已接入。
 
@@ -65,20 +65,26 @@ if (-not (Test-Path -LiteralPath $config)) {
 
 1. 复制 `native-skill/pawnshop/SKILL.md` 到 `$DSH_HOME/skills/pawnshop/SKILL.md`（未设置 `$DSH_HOME` 时为 `~/.dsh/skills`）。也可放进当前仓库的 `.agents/skills/pawnshop/SKILL.md`，只在该仓库的聊天发现。
 2. 在 DSH 自带的设置中添加一个 **stdio MCP**，名称 `pawnshop`，工作目录为本仓库（`$repo` 的实际值）。Command 是 `$py` 的实际绝对路径。Args 逐项填入：`-I`、`-X`、`utf8`、`bridge/skill_mcp.py` 的绝对路径、`serve`、`--config`、`$config` 的实际绝对路径。也可用 `scripts/prepare-native-skill.py` 生成 DSH `--patch` 用的配置和技能文件；它不会覆盖不同的 Skill 文件或已有 overlay。**两种 MCP 挂载方式任选一种**，不要重复注册同名服务器，不要把测试 overlay 当成常用配置覆盖。
-3. 在普通聊天选择模型，输入 `/pawnshop 只查资料：什么时候该用试纸，什么时候可复用同批水质？`。未填 `--live-root` 时可查资料，不读写游戏，也不会新建存档。即使关闭游戏也能用。
+3. 在普通聊天确认已选择 **4Router → `deepseek-v4.1-flash`**，输入 `/pawnshop 只查资料：什么时候该用试纸，什么时候可复用同批水质？`。未填 `--live-root` 时可查资料，不读写游戏，也不会新建存档。即使关闭游戏也能用。
 
-隔离的端到端验收（在仓库根运行，需要 DSH 账号已可使用指定模型）：
+隔离的端到端验收（在仓库根运行，需要本机 DSH 的 Headless profile 已注册 `4router / deepseek-v4.1-flash` 且有可用凭据）：
 
 ```powershell
 node scripts/smoke-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' $py $config
 ```
 
-验收创建独立的 Headless profile，不改常用 profile；使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。默认 `evidence.json` 只记录这些验收项；命令末尾加 `--api-guide` 可在同样的只读隔离模式验收 V1.2、单件报价字段、同批记忆和夜结接口，并额外导出公开答复供核对。不要分享原始会话日志或授权码。
+只读和实机启动器都创建独立的 Headless profile，只读复用本机 Headless 配置，再用水商 overlay 固定 4Router、禁用官方模型适配器；缺少模型或调用失败不回退官方线路。不会修改常用 profile 或拷贝凭据。只读验收使用只有 Wiki 和索引路径的配置。通过条件是一个普通会话里有真实的 `/pawnshop` 技能注入记录、真实指定模型的回复、`lookup` 返回 `shop:night-cleaning`，且没有调用任何游戏工具。默认 `evidence.json` 只记录这些验收项；命令末尾加 `--api-guide` 可在同样的只读隔离模式验收 V1.2、单件报价字段、同批记忆和夜结接口，并额外导出公开答复供核对。不要分享原始会话日志或授权码。
+
+## 上下文预算（隔离启动器）
+
+- 只读和实机共用精简工具配置，避免把 Shell、子代理、工作流等通用工具定义一起送进模型；不会修改常用 DSH 配置。普通桌面聊天不会自动继承隔离启动器的工具和预算覆盖层，但 MCP 精简回执仍有效。
+- 使用 DSH 原生 `compaction-basic`，只为 `4router / deepseek-v4.1-flash` 配置 7.5% 压力阈值（本机 100 万窗口约 7.5 万估算 token）、保留约 2.4 万 token 的原文尾部。按 DSH 步进自动触发，不固定在某个顾客或营业日；这是压缩触发门槛，不是总调用量或单请求保证。压缩摘要也只走 4Router。系统消息保留核心约束，摘要只能帮助延续上下文，不能代替当前报价、授权或票据。
+- `evidence.json`（只读）和 `result.json`（实机）中的 `tokenUsage` 分开记录主模型回复和压缩摘要：调用数、单次峰值和普通输入、缓存读写、输出，另计压缩尝试、成功与失败。这里是 DSH 可见的 usage，不代替账单；失败请求缺少 usage 不代表零成本。
 
 ## 到柜信息与低质水采购的验收口径
 
 - `guest_evidence` 只呈现当前玩家可读的意图、货品可见性与原版明示预算。预算空有状态和原因；关面板不会把前次额度当成实时。复盘按同一访次链接问候前和稳定面板，不把模型摘要「未知」写成原版永久不提供。普通回放可重导旧档报告。
-- `supplier_water` 把逐件单价、批发总价、标签、同批实测、容量和便携工具耐久分别呈现。模型决定该瓶是原样售出、净化后售出、留作合适产线原料，还是不买并用已有来源。送客时只查模型有没有为当前可见实装水逐件留下依据，以及声称按单价放弃时是否确有报价；Python 不定利润阈值、不决定买卖。详细规则 ID：`water:raw-water-procurement`。
+- `supplier_water` 把逐件单价、批发总价、标签、同批实测、容量和便携工具耐久分别呈现。模型决定该瓶是原样售出、净化后售出、留作合适产线原料，还是不买并用已有来源。送客时要为每件可见实装水提交 `depends_on_price`、`water_basis` 和对应 `review_evidence` 的 `evidence_key`。按价格拒绝只能引用本件当前或同访次先前的原版单价；按独立事实拒绝要引用本件风险、可见库存、耐久缺口或当前无可见询价途径。Python 只核对事实与所属实例，不定利润阈值、不决定买卖。详细规则 ID：`water:raw-water-procurement`。
 - 正常营业中用 `-Days 3 -Focus raw-water` 验收，既不预置新顾客/商品，也不强制买入。必要时补 `scripts/smoke-native-skill.mjs … --raw-water` 只读 DSH 场景，检验有利可图和原料过剩两种相反取舍。复盘分别标实付、处理耗用与同件实收，分装、加水或装设备后不把新成品的卖价硬算给原货；处理回执不等于试纸/扫描证明。
 
 ## 实机授权（必须使用独立测试档）
@@ -134,7 +140,7 @@ node scripts/live-native-skill.mjs 'D:/dsh/DeepSeek Harness.exe' `
 
 若轮次已结束且复核没有未知回执，`scripts/park-native-skill.py <配置> <work> --confirm-only-qa-exit` 可正常退出该独立档以准备复测；它不会加载存档或开始次日。若在夜结前停于已知的「展示次日生效」提示，可加 `--park-known-display-notice`；若停在已证实遮挡了前柜可见性的同一访次，可用 `--park-known-counter-occlusion`；若停在经审计的开店前试纸盒关闭故障，可用 `--park-known-strip-kit`。若 DSH 持久日志确认为 `MALFORMED_RESPONSE`、已派发操作全部对齐且原版现金可对账，可用 `--park-malformed-model-response` 正常退出独立档。这不重发操作、不恢复租约、也不把该轮标成完成。
 
-启动器停派后尝试独立复核并自动导出 `decision-review.json` / `decision-review.md`。要手动重验，用 `scripts/verify-native-skill.py <脚本输出的 work 目录>` 复核：普通会话的模型来源、最新观察中的选项、执行参数、原版回执和核验效果必须能对应上。不要把私有 `sessions/` 或 `control/` 当报告分享；可用 `--summary <新 JSON 文件>` 和 `--markdown <新 Markdown 文件>` 输出脱敏的复盘（可同时使用）；用 `--protected-saves <哈希清单>` 一并核对保护档。Markdown 适合读逐件放弃原因和操作时间线，JSON 含决策覆盖率、护栏拒绝与原版回执 ID。DSH 命令行上的长结果只是可能被截断的预览；以完整会话日志和原版审计为准，不用预览计算成交数。
+启动器停派后尝试独立复核并自动导出 `decision-review.json` / `decision-review.md`。要手动重验，用 `scripts/verify-native-skill.py <脚本输出的 work 目录>` 复核：普通会话的模型来源必须与当轮 `overlay.json` 一致，最新观察中的选项、执行参数、原版回执和核验效果也必须能对应上。旧轮次按原启动 overlay 核验，不套用当前模型。不要把私有 `sessions/` 或 `control/` 当报告分享；可用 `--summary <新 JSON 文件>` 和 `--markdown <新 Markdown 文件>` 输出脱敏的复盘（可同时使用）；用 `--protected-saves <哈希清单>` 一并核对保护档。Markdown 适合读逐件放弃原因和操作时间线，JSON 含决策覆盖率、护栏拒绝与原版回执 ID。DSH 命令行上的长结果只是可能被截断的预览；以完整会话日志和原版审计为准，不用预览计算成交数。
 
 定向验收（仍经同一个 DSH 普通会话决定和执行）：
 

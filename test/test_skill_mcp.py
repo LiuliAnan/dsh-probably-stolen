@@ -90,6 +90,24 @@ class SkillProtocol(unittest.TestCase):
         self.assertNotIn(lease,evidence);self.assertNotIn(CODE,evidence)
         self.assertNotIn('session_id":"session-',evidence);self.assertIn(skill.TRANSPORT,evidence)
 
+    def test_detail_never_refreshes_or_extends_ticket_and_stays_local(self):
+        lease=self.claim()
+        ref='i-'+'1'*12
+        self.head.project.return_value[0]['inventory']=[{'item_ref':ref,'label':'sample','visible_tooltip':'native detail'}]
+        seen=self.run.observe(lease)
+        obs=seen['observation_id']
+        ticket=self.run.ticket
+        self.game.reset_mock()
+        result=self.run.inspect_observation(lease,obs,'inventory',ref)
+        self.assertEqual((result['status'],result['observation_id']),('observation_detail',obs))
+        self.assertEqual(result['value'][0]['visible_tooltip'],'native detail')
+        self.assertIs(self.run.ticket,ticket)
+        self.assertEqual(self.run.inspect_observation('bad',obs,'inventory',ref)['code'],'skill_lease_required')
+        self.assertEqual(self.run.inspect_observation(lease,'obs-99','inventory',ref)['code'],'observation_detail_ticket_stale')
+        self.clock=91
+        self.assertEqual(self.run.inspect_observation(lease,obs,'inventory',ref)['code'],'observation_detail_ticket_stale')
+        self.game.client.assert_not_called()
+
     def test_action_help_only_labels_current_choices_and_does_not_authorize(self):
         lease=self.claim()
         opened=self.run.observe(lease)
@@ -362,11 +380,22 @@ class SkillProtocol(unittest.TestCase):
         denied=dismiss()
         self.assertEqual(denied['code'],'supplier_water_review_required')
         self.assertEqual(denied['missing_item_refs'],[ref])
-        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='声称毛利薄',water_basis='single_price')]
+        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='声称毛利薄',water_basis='single_price',
+            evidence_key='single_price',depends_on_price=True)]
         self.assertEqual(dismiss()['code'],'supplier_water_review_required')
+        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='估值134，未测，称利润薄',water_basis='specific_quality_risk',
+            evidence_key='water_visible_discoloration',depends_on_price=False)]
+        blocked=dismiss()
+        self.assertEqual(blocked['code'],'supplier_water_review_required')
+        self.assertEqual(blocked['review_evidence'],{ref:[]})
         self.head.dispatch.assert_not_called()
         self.assertFalse((self.root/'pending').exists())
-        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='已持更低成本足量原料',water_basis='sufficient_alternative_stock')]
+        # Model has now legitimately seen a native quote for this exact candidate.
+        self.run.offer_visit=snap['customer']['visit_ref']
+        self.run.visit_offers={ref:52}
+        ticket=self.run.observe(lease)['observation_id']
+        note.deferred_items=[skill.DeferredItem(item_ref=ref,reason='按同件报价比较成本，决定不买',water_basis='single_price',
+            evidence_key='single_price',depends_on_price=True)]
         out=dismiss()
         self.assertEqual(out['status'],'verified')
         self.head.dispatch.assert_called_once()
@@ -524,6 +553,15 @@ class StdioSkill(unittest.TestCase):
                     self.assertEqual(set(tools),{'lookup','observe','act'})
                     self.assertTrue(tools['lookup'].annotations.readOnlyHint)
                     self.assertFalse(tools['act'].annotations.readOnlyHint)
+                    schema=tools['act'].inputSchema
+                    self.assertNotIn('$ref',json.dumps(schema))
+                    self.assertNotIn('$defs',schema)
+                    note=next(row for row in schema['properties']['decision']['anyOf'] if row['type']=='object')
+                    self.assertFalse(note['additionalProperties'])
+                    self.assertEqual(set(note['required']),{'alternative','uncertainty'})
+                    deferred=note['properties']['deferred_items']['items']
+                    self.assertIn('evidence_key',deferred['properties'])
+                    self.assertIn('depends_on_price',deferred['properties'])
                     knowledge=await client.call_tool('lookup',{'query':'清洁服务','kind':'rules','topic':'night'})
                     self.assertIn('shop:night-cleaning',str(payload(knowledge)))
                     guide=payload(await client.call_tool('lookup',{'query':'guide-v1.2:p9-12-source','kind':'section'}))['sources'][0]
@@ -544,6 +582,10 @@ class StdioSkill(unittest.TestCase):
                     self.assertIn('shop:night-cleaning',str(matched))
                     viewed=await client.call_tool('observe')
                     self.assertEqual(payload(viewed)['status'],'reference_only')
+                    detail=await client.call_tool('observe',{'lease':'fake','observation_id':'obs-1','section':'counter'})
+                    self.assertEqual(payload(detail)['status'],'reference_only')
+                    invalid=await client.call_tool('observe',{'activation_code':'fake','observation_id':'obs-1','section':'counter'})
+                    self.assertEqual(payload(invalid)['code'],'invalid_observation_detail')
                     result=await client.call_tool('act',{'lease':'fake','observation_id':'fake','option_id':'fake','reason':'no'})
                     self.assertEqual(payload(result)['code'],'no_live_root_configured')
         with tempfile.TemporaryDirectory() as temp:

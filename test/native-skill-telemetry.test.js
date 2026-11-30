@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { collectTelemetry } from '../scripts/native-skill-telemetry.mjs'
+import { collectTelemetry, collectTokenUsage } from '../scripts/native-skill-telemetry.mjs'
 
 const route='mcp__pawnshop__act'
 function journal(payload,{name=route}={}){
@@ -62,4 +62,25 @@ test('compaction replacements point to their original result and cannot create a
   assert.throws(()=>collect([replacement]),{message:'native_skill_journal_duplicate_result'})
   replacement.data.message.id='inadmissible_other_message'
   assert.throws(()=>collect([prune,replacement]),{message:'native_skill_journal_duplicate_result'})
+})
+
+test('counts normal input and cache separately from DSH compaction summaries',()=>{
+  const out=collectTokenUsage([
+    {type:'assistant/message',data:{usage:{inputTokens:100,cacheReadTokens:400,cacheWriteTokens:500,outputTokens:90,totalTokens:1090}}},
+    {type:'assistant/message',data:{usage:{inputTokens:100,cacheReadTokens:150,outputTokens:30,totalTokens:280}}},
+    {type:'assistant/message',data:{message:{content:[{text:'PRIVATE'}]}}},
+    {type:'compaction/start'},
+    {type:'compaction/end',data:{error:'PRIVATE'}},
+    {type:'compaction/start'},
+    {type:'compaction/summary',data:{usage:{inputTokens:42,outputTokens:20,totalTokens:62},summary:'PRIVATE'}},
+    {type:'compaction/end'},
+  ])
+  assert.equal(out.reply.requestsWithUsage,2)
+  assert.equal(out.reply.peakInputTokens,1000)
+  assert.equal(out.reply.cacheReadTokens,550)
+  assert.equal(out.compactionAttempts,2)
+  assert.equal(out.compactionSummaries,1)
+  assert.equal(out.compactionFailures,1)
+  assert.equal(out.compaction.totalTokens,62)
+  assert(!JSON.stringify(out).includes('PRIVATE'))
 })

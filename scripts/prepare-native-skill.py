@@ -5,6 +5,20 @@ from pathlib import Path
 
 
 REPO=Path(__file__).resolve().parents[1]
+# Only the isolated pawnshop session: keep the host agent, filesystem skill,
+# MCP and session journal. Unused generic tools cost input even if never called.
+QA_DISABLED=('session-log-deepseek','session-title-llm','tool-bash','tool-pwsh','tool-fs','tool-fs-search',
+    'tool-subagent','tool-subagent-control','tool-subagent-fork','tool-agent-team','tool-plugin-manager',
+    'tool-workflow','tool-web','tool-jobs','tool-goal','tool-todo','mcp-resources')
+# The DSH compactor may summarize the user-role skill invocation itself. Keep a
+# small fixed contract in the system message, not a second copy of the skill.
+QA_CORE=(
+    '水商会话常驻规则：你在当前 DSH 会话玩深空当铺，只用 pawnshop MCP，经营决策由你做。'
+    '未经用户明确新档授权与一次性绑定不得操作。不要向用户复述授权码或租约。'
+    '以最新现场和本件原版证据为准：旧会话摘要不是报价、授权或票据；不确定就观察或按需查接口/攻略。'
+    '每次只选一个当前 option_id，优先用回执附带的新票据；未知回执、停止或授权到期立即停，不重发。'
+    '问候后逐件评估进货，估值不当实价，颜色及标签不当实测；考虑净化和杂货周转，不浪费试纸。'
+    '离客前清柜，关店核账清洁；不要让摘要替代真实回执。只记录简短可核对的公开决策理由。')
 
 
 def absolute(value):
@@ -33,8 +47,17 @@ def prepare(python,config,skill_dir,overlay,live_root=None,qa_default_model=Fals
                      'cwd':str(REPO),'toolCallTimeoutMs':120000,'failOnStartupError':True}}]}]
     if qa_default_model:
         rows.append({'id':'skill-filesystem','config':{'includeDefaultRoots':False,'customSkillDirs':[str(skill_dir)]}})
-        rows.extend([{'id':'authorization','disabled':False},{'id':'credentials','disabled':False},{'id':'deepseek-account','disabled':False}])
-        rows.append({'id':'agent-default-model','config':json.loads((REPO/'reference'/'model-route.json').read_text(encoding='utf-8'))})
+        rows.append({'id':'credentials','disabled':False})
+        rows.extend({'id':name,'disabled':True} for name in ('deepseek-account','llm-deepseek-account','llm-deepseek'))
+        model=json.loads((REPO/'reference'/'native-model-route.json').read_text(encoding='utf-8'))
+        rows.append({'id':'agent-default-model','config':model})
+        rows.append({'id':'system-prompt','config':{'personaSuffix':QA_CORE}})
+        # DSH's own between-step compactor. Route its summary explicitly too:
+        # do not let a budget optimization accidentally call the official model.
+        rows.append({'id':'compaction-basic','disabled':False,'config':{'auto':True,'modelPolicies':[
+            model|{'thresholdRatio':0.075,'retainTokens':24_000,'maxTokens':4096,
+                   'summarizationProvider':model['provider'],'summarizationModel':model['model']}]}})
+        rows.extend({'id':name,'disabled':True} for name in QA_DISABLED)
     destination.parent.mkdir(parents=True,exist_ok=True)
     if not destination.exists():
         with destination.open('xb') as f:

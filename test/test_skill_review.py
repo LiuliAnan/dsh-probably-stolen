@@ -103,6 +103,19 @@ class SkillReview(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError,'blocked instance'):
             REPORT['showcase_checks']([(snap|{'options':[{'kind':'display_item','item_ref':'bucket'}]},1)],[])
 
+    def test_wholesale_display_and_resale_are_traced_to_members_not_allocated_cost(self):
+        def action(kind,day,**facts):
+            return {'action':kind,'decision':{'observed':{'day':day}}}|facts
+        batch=action('buy_wholesale',1,price=80,lot_members=[{'item_ref':'a','item':'食品'}, {'item_ref':'b','item':'日用品'}])
+        actions=[batch,action('display_item',2,item_ref='a'), action('display_item',2,item_ref='b'),
+                 action('sell_one',3,item_ref='different',price=25),action('sell_one',3,item_ref='a',price=60)]
+        facts=REPORT['showcase_checks']([],actions)
+        self.assertEqual(facts['same_instance_purchase_display_resale'],[])
+        self.assertEqual(facts['wholesale_member_display_resale'],[{'item_ref':'a','item':'食品',
+            'bought_day':1,'displayed_day':2,'sold_day':3,'received':60,'paid_for_whole_lot':80}])
+        self.assertEqual(facts['wholesale_member_display_without_sale_receipt'],[{'item_ref':'b','item':'日用品',
+            'bought_day':1,'displayed_day':2,'paid_for_whole_lot':80}])
+
     def test_opening_plan_realization_requires_a_later_same_item_sale(self):
         ref='old-snack'
         plan={'priority_category':'食品','item_ref':ref,'timing':'today_display'}
@@ -233,14 +246,16 @@ class SkillReview(unittest.TestCase):
             put('control/skill-claim.json',{'scope':scope,'lease_id':'claim'}); put('control/STOP.json',{})
             events=[{'type':'session','id':'session-qa','delegationDepth':0},
                 {'type':'user/message','data':{'source':{'kind':'skill-invocation','name':'pawnshop','form':'instructions'}}}]
-            model=json.loads((REPO/'reference'/'model-route.json').read_text(encoding='utf-8'))
+            model=json.loads((REPO/'reference'/'native-model-route.json').read_text(encoding='utf-8'))
+            put('overlay.json',[{'id':'agent-default-model','config':model}])
             def call(step, tool, args, out):
                 cid=f'call-{step}'; evt={'step':step}
                 events.append({'type':'assistant/message','data':evt|{'message':{'source':model,'content':[{
                     'id':cid,'name':'mcp__pawnshop__'+tool,'arguments':json.dumps(args)}]}}})
                 events.append({'type':'tool/result','data':evt|{'message':{'toolCallId':cid,'content':[{'text':json.dumps(out)}]}}})
             def observation(i, options):
-                obs={'status':'observed','observation_id':f'obs-{i}','snapshot':{'day':1,'cash':100,'customer':{},'options':options}}
+                obs={'status':'observed','observation_id':f'obs-{i}','snapshot':{'day':1,'cash':100,'customer':{},'options':options,
+                     'action_help':{'fill_water':'只解释当前按钮'}}}
                 put(f'control/skill-audit/observe-{i}/00001-skill-observation.json',obs|{'lease_id':'claim'})
                 return obs
             def option(kind):
@@ -263,14 +278,25 @@ class SkillReview(unittest.TestCase):
                                                            'data':native_data})
                 put(key+'/00004-dispatch-effect.json',base|{'observed':True})
                 put(key+'/00005-skill-outcome.json',out)
-                call(i+1,'act',args,out)
-            call(1,'observe',{},observation(1,[option('fill_water')]))
+                call(i+2,'act',args,REPORT['VIEW']['render_action'](out))
+            first=observation(1,[option('fill_water')])
+            view=REPORT['VIEW']
+            call(1,'observe',{},view['render_observation'](first))
+            call(2,'observe',{'observation_id':'obs-1','section':'action_help'},
+                 view['detail'](first['snapshot'],'obs-1','action_help',None,1))
             action(1,'fill_water',observation(2,[option('call_guest')]))
             action(2,'call_guest',observation(3,[]))
             events.append({'type':'turn/end','data':{'reason':{'kind':'error','error':
                 {'code':'MALFORMED_RESPONSE','message':'private-text'}}}})
             j=root/'sessions/synthetic.jsonl'; j.parent.mkdir(); j.write_text('\n'.join(json.dumps(e) for e in events),encoding='utf-8')
             review=REPORT['summarize'](root)
+            self.assertEqual(review['model'],model)
+            legacy=json.loads((REPO/'reference'/'model-route.json').read_text(encoding='utf-8'))
+            put('overlay.json',[{'id':'agent-default-model','config':legacy}])
+            with self.assertRaisesRegex(AssertionError,'unexpected host model route'):
+                REPORT['summarize'](root)
+            put('overlay.json',[{'id':'agent-default-model','config':model}])
+            self.assertEqual(review['observation_detail_reads'],1)
             self.assertEqual(review['follow_up_observations'],2)
             self.assertEqual(review['actions'][0]['plumbing_source'],'faucet')
             self.assertEqual(review['terminal_error_code'],'MALFORMED_RESPONSE')

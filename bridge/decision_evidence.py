@@ -128,10 +128,60 @@ def native_water_volume(item):
     return (amount,capacity) if 0<amount<=capacity else None
 
 
+def water_grade_evidence(item):
+    look=item.get('water_appearance') or {}
+    label=look.get('declared_label') or water_label_from_tooltip(item.get('visible_tooltip'))
+    reading=visible_trade_evidence(item)['same_batch_reading'] or {}
+    return label,reading.get('tested')
+
+
+def sell_water_review_evidence(snapshot, row, item, tools, production):
+    """Issue references to same-ticket facts. No choice of purchase, estimate or minimum margin."""
+    proofs=[]
+    for slot in ('current_native_price','last_seen_same_visit_price'):
+        if type(row[slot]) is int and row[slot]>=0:
+            proofs.append({'key':'single_price','basis':'single_price','price':row[slot],'source':slot})
+            break
+    label,tested=water_grade_evidence(item)
+    look=item.get('water_appearance') or {}
+    if label and tested and tested!=label:
+        proofs.append({'key':'water_test_conflict','basis':'specific_quality_risk','declared_label':label,'tested':tested})
+    if look.get('available') is True and look.get('assessment') in ('discolored','suspected_overlabel'):
+        proofs.append({'key':'water_visible_discoloration','basis':'specific_quality_risk','appearance':look['assessment']})
+    grade=tested or label
+    if grade:
+        for stocked in snapshot.get('inventory',[]):
+            ref=stocked.get('item_ref')
+            if not ref or ref==row['item_ref'] or stocked.get('owned') is False or not (vol:=native_water_volume(stocked)):
+                continue
+            own_label,own_tested=water_grade_evidence(stocked)
+            if (own_tested or own_label)==grade:
+                proofs.append({'key':'stock:'+ref,'basis':'sufficient_alternative_stock','item_ref':ref,
+                               'volume_ml':vol[0],'grade':grade,'grade_source':'same_batch_reading' if own_tested else 'declared_label'})
+    if (grade in ('沟渠水','铁锈水','幽灵水') and production is not None and tools
+            and all(type(t['durability_left']) is int for t in tools)):
+        best=max(t['durability_left'] for t in tools)
+        if best<row['hydra_wear_if_one_pass']:
+            proofs.append({'key':'hydra_whole_bottle_limit','basis':'processing_constraint',
+                           'best_visible_hydra_durability':best,'full_bottle_wear':row['hydra_wear_if_one_pass']})
+    # Only admit unavailable after the settled panel has been seen and there is no current or
+    # obvious reversible route back to this item's single quote. Never treat an estimate as one.
+    gate=snapshot.get('staging_gate',{})
+    if (not proofs or proofs[0]['key']!='single_price') and snapshot.get('guest_evidence',{}).get('counter_complete') is True:
+        choices=snapshot.get('options',[])
+        can_stage=any(o['kind']=='stage_for_quote' and o.get('item_ref')==row['item_ref'] for o in choices)
+        if gate.get('state')=='no_panel_or_staged_item' and not can_stage:
+            proofs.append({'key':'no_visible_quote_path','basis':'quote_unavailable'})
+    return proofs
+
+
 def supplier_water_candidates(snapshot):
     """Expose volume and prospective Hydra wear, not an inferred grade, route or value."""
     panel=snapshot.get('negotiation') or {}
     production=snapshot.get('production')
+    tools=[{'item_ref':t['item_ref'],'durability_left':t['durability'][0]}
+           for t in (production or {}).get('tools',[]) if t.get('label')=='海德拉科技微型净水器'
+           and isinstance(t.get('durability'),(list,tuple)) and len(t['durability'])==2]
     candidates=[]
     for item in snapshot.get('counter',[]):
         ref=item.get('item_ref')
@@ -140,29 +190,48 @@ def supplier_water_candidates(snapshot):
         facts=visible_trade_evidence(item)
         look=item.get('water_appearance') or {}
         price=item.get('price_evidence') or {}
-        candidates.append({'item_ref':ref,'label':item['label'],'volume_ml':vol[0],'capacity_ml':vol[1],
+        row={'item_ref':ref,'label':item['label'],'volume_ml':vol[0],'capacity_ml':vol[1],
             'declared_label_only':look.get('declared_label'),'same_batch_reading':facts['same_batch_reading'],
             'current_native_price':price.get('current_native_price'),
             'last_seen_same_visit_price':price.get('last_seen_same_visit_price'),
-            'hydra_wear_if_one_pass':(vol[0]+99)//100})
+            'hydra_wear_if_one_pass':(vol[0]+99)//100}
+        if snapshot.get('guest_and_water_evidence_version')==2:
+            row['declared_label_only']=water_grade_evidence(item)[0]
+            row['review_evidence']=sell_water_review_evidence(snapshot,row,item,tools,production)
+        candidates.append(row)
     if not candidates:
         return None
-    tools=[{'item_ref':t['item_ref'],'durability_left':t['durability'][0]}
-           for t in (production or {}).get('tools',[]) if t.get('label')=='海德拉科技微型净水器'
-           and isinstance(t.get('durability'),(list,tuple)) and len(t['durability'])==2]
     wholesale=panel.get('wholesale_total')
     return {'candidates':candidates,'production_state':'visible_when_arranging' if production is not None else 'not_visible_now',
             'visible_hydra_tools':tools,'current_native_wholesale_total':wholesale if type(wholesale) is int and wholesale>=0 else None}
 
 
+def water_review_proof(snapshot, note):
+    """Resolve only refs issued for this exact item, not a neighbor's price or proof."""
+    ref=note.get('item_ref')
+    row=next((r for r in snapshot.get('supplier_water',{}).get('candidates',[]) if r['item_ref']==ref),None)
+    if not row or type(note.get('depends_on_price')) is not bool:
+        return None
+    basis=note.get('water_basis')
+    if note['depends_on_price'] != (basis=='single_price'):
+        return None
+    return next((proof for proof in row.get('review_evidence',[]) if proof['key']==note.get('evidence_key')
+                 and proof['basis']==basis),None)
+
+
 def missing_water_reviews(snapshot, notes):
-    """Require an auditable model assessment, never a purchase or a fixed selling policy."""
+    """Require auditable model assessments; use the old contract only for historical observations."""
     supplied={n['item_ref']:n for n in notes}
     missing=[]
     for item in snapshot.get('supplier_water',{}).get('candidates',[]):
         ref=item['item_ref']
         note=supplied.get(ref,{})
         basis=note.get('water_basis')
+        if snapshot.get('guest_and_water_evidence_version')==2:
+            if (sum(n['item_ref']==ref for n in notes)!=1 or not note.get('reason','').strip()
+                    or not water_review_proof(snapshot,note)):
+                missing.append(ref)
+            continue
         quoted=any(type(item.get(k)) is int for k in ('current_native_price','last_seen_same_visit_price'))
         if (not basis or not note.get('reason','').strip() or
                 (basis=='single_price' and not quoted) or
