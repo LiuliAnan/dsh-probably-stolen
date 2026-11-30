@@ -4,7 +4,7 @@ import sys
 import unittest
 from unittest.mock import Mock
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
 from keeper_route import ShopkeeperShift
 from pawnshop_mcp.shift import Review
 

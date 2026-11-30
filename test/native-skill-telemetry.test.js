@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { collectTelemetry, collectTokenUsage } from '../scripts/native-skill-telemetry.mjs'
+import { collectTelemetry, collectTokenUsage } from '../integrations/dsh/native-skill-telemetry.mjs'
 
 const route='mcp__pawnshop__act'
 function journal(payload,{name=route}={}){

@@ -8,10 +8,10 @@ from tempfile import TemporaryDirectory
 import sys
 import unittest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
 import field_policy as field
 import operating_policy as economy
-from field_knowledge import field_lookup, pack
+from pawnshop_skill_mcp.field_knowledge import field_lookup, pack
 from keeper_route import ShopkeeperShift
 from shopkeeper import operator_day, preopening_ready, ui_state, validate_order
 from pawnshop_mcp.shift import Review

@@ -2,8 +2,8 @@ from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
-from water_lab import KIT, STRIP, WaterLab, sample_from_panel, strip_marked_used
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
+from pawnshop_skill_mcp.water_lab import KIT, STRIP, WaterLab, sample_from_panel, strip_marked_used
 
 
 class Lab(WaterLab):

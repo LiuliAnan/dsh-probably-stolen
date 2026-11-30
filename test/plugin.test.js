@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
 import vm from 'node:vm'
-import { createService, panelHandler, promptContext,gameGuidePrompt,toolDefinitions } from '../src/index.js'
+import { createService, panelHandler, promptContext,gameGuidePrompt,toolDefinitions } from '../integrations/dsh/legacy/src/index.js'
 import { DatabaseSync } from 'node:sqlite'
-import { Store,DEFAULT,GAME_GUIDE_LIMIT } from '../src/store.js'
+import { Store,DEFAULT,GAME_GUIDE_LIMIT } from '../integrations/dsh/legacy/src/store.js'
 
 const config=(base=0)=>({base,goal:'跨会话保租、核验账本',notes:'向原版找报价',playbook:'先补试纸再扩产'})
 const identity={session_id:'s1',slot_id:42,run_id:'game'}
@@ -186,7 +186,7 @@ test('console opens only the requested water rule as read-only knowledge',async(
 })
 
 test('DSH web client registers actual sidebar slots',()=>{
-  const file=readFileSync(new URL('../client/index.js',import.meta.url),'utf8')
+  const file=readFileSync(new URL('../integrations/dsh/legacy/client/index.js',import.meta.url),'utf8')
   let spec,tab;const names=[]
   vm.runInNewContext(file,{window:{__ModuleLoader__:{load:v=>spec=v}}})
   assert.equal(spec.id,'dsh-probably-stolen')

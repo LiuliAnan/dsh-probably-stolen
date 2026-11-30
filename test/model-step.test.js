@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { createService, panelHandler, toolDefinitions } from '../src/index.js'
-import { MODEL, modelCalls, stepChannel, waterFixture } from '../src/model-step.js'
+import { createService, panelHandler, toolDefinitions } from '../integrations/dsh/legacy/src/index.js'
+import { MODEL, modelCalls, stepChannel, waterFixture } from '../integrations/dsh/legacy/src/model-step.js'
 
 const tool=(name,id='1',extra={})=>({...MODEL,name,id,turn:1,step:1,multipleWrites:false,...extra})
 const read=(c,surface='trade',id='read')=>c.observe(surface,tool('pawnshop_observe',id))

@@ -13,12 +13,14 @@ import sys
 from uuid import uuid4
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / 'bridge'))
-from field_knowledge import pack, public
-from item_prices import catalog, lookup_price, ALIASES
-from native_reference import contracts, lookup_native, REFERENCE
-from rag import (DEFAULT_INDEX, DEFAULT_MODEL_CACHE, DIMENSION, MODEL, MODEL_FILES, MODEL_REPO, MODEL_REVISION,
+from pawnshop_skill_mcp.field_knowledge import pack, public
+from pawnshop_skill_mcp.item_prices import catalog, lookup_price, ALIASES
+from pawnshop_skill_mcp.native_reference import contracts, lookup_native, REFERENCE
+from pawnshop_skill_mcp.rag import (DIMENSION, MODEL, MODEL_FILES, MODEL_REPO, MODEL_REVISION,
                  Rag, SCHEMA, connect, local_encoder, normalized, tokens)
+
+DEFAULT_INDEX = REPO / '.local' / 'rag' / 'index.sqlite'
+DEFAULT_MODEL_CACHE = REPO / '.local' / 'rag-model'
 
 PDF_SECTIONS = ((5, 8, '开局物资、水质档位、颜色与成分'), (9, 12, '卖家、收购鉴伪、水管与供货'),
                 (13, 17, '水分收集器、储水容器与空瓶'), (18, 21, '滤水器、净水药片、紫外线与海德拉'),
@@ -66,7 +68,7 @@ def static_docs():
         aliases = [alias for alias, zh in ALIASES.items() if zh == row['name']]
         yield 'price', row['id'], row, aliases
     data = pack()
-    terms = json.loads((REPO / 'reference' / 'rag-terms.json').read_text(encoding='utf-8'))
+    terms = json.loads((REPO / 'pawnshop_skill_mcp' / 'reference' / 'rag-terms.json').read_text(encoding='utf-8'))
     for row in (*data['cards'], *data['sources']):
         family = 'rule' if row['kind'] == 'rule' else 'guide_card' if row['id'].startswith('guide-v1.2:') else (
             'api_contract' if row['id'].startswith('api:') else 'wiki' if row['id'].startswith('wiki:') else 'history')

@@ -11,8 +11,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 REPO=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(REPO/'bridge'))
-import skill_mcp as skill
+from pawnshop_skill_mcp import skill_mcp as skill
 
 CODE='0'*32
 OPTION='open_shop:1'
@@ -29,11 +28,11 @@ class SkillProtocol(unittest.TestCase):
         self.game.client().heartbeat.return_value={**self.scope,'ready':True,'mod_version':'0.17.8'}
         self.grant={'scope':self.scope,'activation_hash':skill.digest(CODE),'transport':skill.TRANSPORT}
         owner=self.root/'water-attempts'/'999'; owner.mkdir(parents=True)
-        skill.write(owner/'dsh-owner.json',{'test_root':str(self.root),'scope':self.scope})
+        skill.write(owner/skill.OWNER_FILE,{'test_root':str(self.root),'scope':self.scope})
         skill.write(self.root/'skill-grant.json',self.grant)
-        for name,value in [('permit',{'name':'APIbridge-test-DSH-Skill-1234567890','days':1,'equipment_cap':0}),('scope_receipt',self.scope)]:
+        for name,value in [('permit',{'name':'APIbridge-test-Skill-1234567890','days':1,'equipment_cap':0}),('scope_receipt',self.scope)]:
             mock=patch.object(skill,name,return_value=value);mock.start();self.addCleanup(mock.stop)
-        mock=patch.object(skill,'ModelShift');self.head=mock.start().return_value;self.addCleanup(mock.stop)
+        mock=patch.object(skill,'NativeShift');self.head=mock.start().return_value;self.addCleanup(mock.stop)
         self.head.project.return_value=({'day':1},{NATIVE:{'public':{'kind':'open_shop'}}})
         self.head.dispatch.return_value={'status':'verified','kind':'open_shop','receipt_id':'native-fake'}
         self.run=self.factory()
@@ -60,6 +59,15 @@ class SkillProtocol(unittest.TestCase):
         self.assertEqual(self.run.observe(activation_code='2'*32)['code'],'invalid_activation_code')
         self.game.client.assert_not_called()
         self.head.dispatch.assert_not_called()
+
+    def test_obsolete_host_grant_is_rejected_before_game_access(self):
+        (self.root/'skill-grant.json').write_text(json.dumps(self.grant|{'transport':'dsh_native_mcp'}),encoding='utf-8')
+        with self.assertRaisesRegex(skill.Review, 'invalid_skill_scope'):
+            self.run.check_scope()
+        result=self.run.observe(activation_code=CODE)
+        self.assertEqual(result['code'],'native_observation_unavailable')
+        self.game.client.assert_not_called()
+        self.assertFalse((self.root/'skill-claim.json').exists())
 
     def test_lease_is_required_and_restart_cannot_resume(self):
         lease=self.claim(); ticket=self.ticket(lease)
@@ -493,7 +501,7 @@ class SkillProtocol(unittest.TestCase):
     def test_two_explicitly_authorized_days_only_final_night_freezes(self):
         self.grant['day_limit']=2
         (self.root/'skill-grant.json').write_text(json.dumps(self.grant),encoding='utf-8')
-        allowed={'name':'APIbridge-test-DSH-Skill-1234567890','days':2,'equipment_cap':0}
+        allowed={'name':'APIbridge-test-Skill-1234567890','days':2,'equipment_cap':0}
         with patch.object(skill,'permit',return_value=allowed):
             lease=self.claim()
             night={NATIVE:{'public':{'kind':'finish_night'}}}
@@ -513,7 +521,7 @@ class SkillProtocol(unittest.TestCase):
             self.assertEqual(self.run.observe(lease)['code'],'run_frozen')
 
     def test_operator_day_limit_is_bound_to_grant(self):
-        forged={'name':'APIbridge-test-DSH-Skill-1234567890','days':2,'equipment_cap':0}
+        forged={'name':'APIbridge-test-Skill-1234567890','days':2,'equipment_cap':0}
         with patch.object(skill,'permit',return_value=forged):
             self.assertEqual(self.run.observe(activation_code=CODE)['code'],'native_observation_unavailable')
         self.game.client.assert_not_called()
@@ -545,7 +553,7 @@ class StdioSkill(unittest.TestCase):
             return json.loads(next(block.text for block in result.content if block.type=='text'))
 
         async def check(config):
-            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8',str(REPO/'bridge'/'skill_mcp.py'),'serve','--config',str(config),'--rag-index',str(config.parent/'absent-rag.sqlite')])
+            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8','-m','pawnshop_skill_mcp.skill_mcp','serve','--config',str(config),'--rag-index',str(config.parent/'absent-rag.sqlite')],cwd=str(config.parent))
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as client:
                     await client.initialize()
@@ -572,6 +580,10 @@ class StdioSkill(unittest.TestCase):
                     self.assertEqual(endpoint['bridge_operation'],'trade.stage')
                     self.assertIn('不付款',endpoint['conditions'][0])
                     self.assertNotIn('option_id',endpoint)
+                    price=payload(await client.call_tool('lookup',{'query':'香烟','scope':'prices'}))['sources'][0]
+                    self.assertEqual(price['name'],'一包海明威香烟')
+                    self.assertIs(type(price['base_value']),int)
+                    self.assertTrue(price['id'].startswith('price:'))
                     missing=payload(await client.call_tool('lookup',{'query':'api:developer.console.execute','kind':'section'}))
                     self.assertNotEqual(missing['status'],'reference')
                     sem=payload(await client.call_tool('lookup',{'query':'设备没把钱转入钱包','kind':'semantic','scope':'api'}))
@@ -595,14 +607,17 @@ class StdioSkill(unittest.TestCase):
 
 
     def test_cold_vector_query_over_stdio_with_local_assets(self):
-        from rag import DEFAULT_INDEX, DEFAULT_MODEL_CACHE, MODEL_REPO, MODEL_REVISION, MODEL_FILES
-        snapshot=DEFAULT_MODEL_CACHE/('models--'+MODEL_REPO.replace('/', '--'))/'snapshots'/MODEL_REVISION
-        if not DEFAULT_INDEX.is_file() or not all((snapshot/file).is_file() for file in MODEL_FILES):
+        from pawnshop_skill_mcp.rag import MODEL_REPO, MODEL_REVISION, MODEL_FILES
+        rag_index=REPO/'.local'/'rag'/'index.sqlite'
+        model_cache=REPO/'.local'/'rag-model'
+        snapshot=model_cache/('models--'+MODEL_REPO.replace('/', '--'))/'snapshots'/MODEL_REVISION
+        if not rag_index.is_file() or not all((snapshot/file).is_file() for file in MODEL_FILES):
             self.skipTest('Build the optional local RAG to check Windows stdio cold-start')
 
         async def check(config):
-            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8',str(REPO/'bridge'/'skill_mcp.py'),
-                                                                      'serve','--config',str(config)])
+            params=StdioServerParameters(command=sys.executable,args=['-I','-X','utf8','-m','pawnshop_skill_mcp.skill_mcp',
+                                                                      'serve','--config',str(config),'--rag-index',str(rag_index),
+                                                                      '--rag-model-cache',str(model_cache)],cwd=str(config.parent))
             async with stdio_client(params) as (read,write):
                 async with ClientSession(read,write) as client:
                     await client.initialize()

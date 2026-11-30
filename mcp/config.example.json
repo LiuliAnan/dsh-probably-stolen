@@ -1,5 +1,7 @@
 {
   "wiki": "../../probably-stolen-wiki-offline",
   "index": ".local/wiki.sqlite",
-  "bridge_root": "../../probably-stolen-apibridge-0.17.7"
+  "bridge_root": "../../probably-stolen-apibridge-0.17.7",
+  "rag_index": "../.local/rag/index.sqlite",
+  "rag_model_cache": "../.local/rag-model"
 }

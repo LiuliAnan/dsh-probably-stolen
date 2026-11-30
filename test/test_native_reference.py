@@ -4,9 +4,9 @@ import sys
 import unittest
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / 'bridge'))
-from field_knowledge import field_lookup, pack
-from native_reference import action_help, contracts, lookup_native
+sys.path.insert(0, str(REPO / 'integrations' / 'dsh' / 'legacy' / 'bridge'))
+from pawnshop_skill_mcp.field_knowledge import field_lookup, pack
+from pawnshop_skill_mcp.native_reference import action_help, contracts, lookup_native
 
 
 def labels(node):
@@ -20,8 +20,8 @@ def labels(node):
 def projected_kinds():
     """Check production code, not a copy of the action list in the reference."""
     kinds = set()
-    for stem in ('model_actions', 'production_options', 'water_lab', 'water_infrastructure', 'merchant_tools'):
-        path = REPO / 'bridge' / (stem + '.py')
+    for stem in ('native_actions', 'production_options', 'water_lab', 'water_infrastructure', 'merchant_tools'):
+        path = REPO / 'pawnshop_skill_mcp' / (stem + '.py')
         tree = ast.parse(path.read_text(encoding='utf-8'))
         for node in ast.walk(tree):
             if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
@@ -29,7 +29,7 @@ def projected_kinds():
                 continue
             arg = node.args[0]
             if isinstance(arg, ast.Name) and arg.id == 'kind':
-                if stem == 'model_actions':  # local shop/click pass-through; inspect their call sites instead
+                if stem == 'native_actions':  # local shop/click pass-through; inspect their call sites instead
                     continue
                 if stem == 'production_options':
                     fix = next(n.value for n in tree.body if isinstance(n, ast.Assign)

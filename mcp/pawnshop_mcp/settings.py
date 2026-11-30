@@ -12,6 +12,8 @@ class Settings:
     index: Path
     bridge_root: Path | None = None
     bridge_data: Path | None = None
+    rag_index: Path | None = None
+    rag_model_cache: Path | None = None
 
     @classmethod
     def load(cls, file=None):
@@ -21,4 +23,4 @@ class Settings:
             value = raw.get(key, default)
             return (path.parent / value).resolve() if value else None
         return cls(get('wiki', '../probably-stolen-wiki-offline'), get('index', '.local/wiki.sqlite'),
-                   get('bridge_root'), get('bridge_data'))
+                   get('bridge_root'), get('bridge_data'), get('rag_index'), get('rag_model_cache'))

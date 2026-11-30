@@ -9,11 +9,11 @@ import unittest
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(REPO / 'bridge'))
+sys.path.insert(0,str(REPO / 'integrations' / 'dsh' / 'legacy' / 'bridge'))
 spec = importlib.util.spec_from_file_location('build_rag', REPO / 'scripts' / 'build-pawnshop-rag.py')
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
-from rag import Rag, DIMENSION
+from pawnshop_skill_mcp.rag import Rag, DIMENSION
 
 
 def vec(i):
@@ -61,7 +61,7 @@ class LocalRag(unittest.TestCase):
 
     def test_failed_stdio_preload_keeps_exact_and_lexical_working(self):
         rag=Rag(self.path,encoder=lambda _:self.fail('must not initialize the broken optional backend'))
-        with patch('rag.import_module',side_effect=ImportError('missing optional NumPy')) as load:
+        with patch('pawnshop_skill_mcp.rag.import_module',side_effect=ImportError('missing optional NumPy')) as load:
             rag.prepare_stdio_runtime()
             load.assert_called_once_with('numpy')
         self.assertEqual(rag.section('api:collect_fountain')[0]['id'],'api:collect_fountain')

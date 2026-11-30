@@ -3,7 +3,7 @@ from runpy import run_path
 import unittest
 
 
-review = run_path(str(Path(__file__).resolve().parents[1] / 'scripts' / 'verify-native-skill.py'))
+review = run_path(str(Path(__file__).resolve().parents[1] /'integrations'/'dsh'/'verify-native-skill.py'))
 RetrievalAudit = review['RetrievalAudit']
 
 

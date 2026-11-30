@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
 from guest_flow import GuestFlow, WATCH_SECONDS, untouched_water_network
 from keeper_route import ShopkeeperShift
 from late_water_commerce import POWER_CELLS, power_investment

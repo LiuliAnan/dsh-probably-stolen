@@ -2,6 +2,7 @@ node_modules/
 .local/
 *.tgz
 __pycache__/
+*.egg-info/
 
 # Local game state, credentials and generated builds must stay off GitHub.
 .env
@@ -12,8 +13,8 @@ __pycache__/
 /ModData/
 /sessions/
 /artifacts/
-/build/
-/dist/
+build/
+dist/
 .venv/
 *.pyc
 *.jsonl

@@ -5,9 +5,10 @@ from unittest.mock import Mock
 from tempfile import TemporaryDirectory
 from runpy import run_path
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
-from model_actions import ModelShift, item_ref, exact_pre_callback_rejection, write, Review
-from water_infrastructure import spending
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
+from pawnshop_skill_mcp.native_actions import NativeShift as ModelShift, item_ref, exact_pre_callback_rejection, Review
+from pawnshop_skill_mcp.authorization import write
+from pawnshop_skill_mcp.water_infrastructure import spending
 
 
 def captured():
@@ -203,7 +204,7 @@ class Infrastructure(unittest.TestCase):
         self.assertFalse(any(c.args[0]=='collect_fountain' for c in self.add.call_args_list))
 
     def test_reviewer_requires_the_exact_prune_and_original_not_a_second_result(self):
-        verify=run_path(str(Path(__file__).resolve().parents[1]/'scripts'/'verify-native-skill.py'))
+        verify=run_path(str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'verify-native-skill.py'))
         compact={'type':'compaction/prune','seq':9,'data':{'shadowedRange':{'start':4,'end':4},'shadowedSeqs':[4]}}
         msg={'role':'tool','toolCallId':'c','id':'m','content':[{'text':'original'}]}
         orig={'type':'tool/result','seq':4,'surfaceOp':'append','data':{'message':msg,'turn':1,'step':2}}
@@ -216,7 +217,7 @@ class Infrastructure(unittest.TestCase):
             verify['logical_journal']([compact,repl])
 
     def test_public_printing_to_sale_only_links_the_same_printed_bottle(self):
-        verify=run_path(str(Path(__file__).resolve().parents[1]/'scripts'/'verify-native-skill.py'))
+        verify=run_path(str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'verify-native-skill.py'))
         events=[{'action':'print_bottle','infrastructure':{'product_ref':'printed','product':'瓶装水（小）','capacity_ml':450}},
                 {'action':'unload_device','item_ref':'printed'}, {'action':'sell_one','item_ref':'same-label-other-bottle','price':30}]
         [chain]=verify['printed_stock_cycles'](events)

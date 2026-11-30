@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "probably-stolen-mcp"
+version = "0.2.0"
+description = "Host-neutral Probably Stolen Skill MCP and offline reference retrieval"
+requires-python = ">=3.11"
+dependencies = ["mcp==1.30.0"]
+
+[project.optional-dependencies]
+rag = ["fastembed==0.7.4"]
+
+[project.scripts]
+pawnshop-mcp = "pawnshop_skill_mcp.skill_mcp:cli"
+pawnshop-legacy-mcp = "pawnshop_mcp.server:main"
+pawnshop = "pawnshop_mcp.cli:main"
+pawnshop-trace = "pawnshop_mcp.trace_web:main"
+
+[tool.setuptools]
+packages = ["pawnshop_skill_mcp", "pawnshop_mcp"]
+package-dir = {pawnshop_mcp = "mcp/pawnshop_mcp"}
+
+[tool.setuptools.package-data]
+pawnshop_mcp = ["*.json", "*.prompt.md", "steam-water-guide.md", "trace_ui/*.html", "trace_ui/*.css", "trace_ui/*.js"]
+pawnshop_skill_mcp = ["reference/*.json"]

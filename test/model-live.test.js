@@ -3,8 +3,8 @@ import { test } from 'node:test'
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { nativeQa } from '../src/model-live.js'
-import { MODEL, stepChannel } from '../src/model-step.js'
+import { nativeQa } from '../integrations/dsh/legacy/src/model-live.js'
+import { MODEL, stepChannel } from '../integrations/dsh/legacy/src/model-step.js'
 
 const option_id='a-01234567890123456789'
 const observed={available:true,options:[{option_id,kind:'open_shop'}]}
@@ -46,7 +46,7 @@ test('paused channel waits until native result has been captured, including unre
 
 // Model events here are a synthetic DSH envelope; native interaction is mocked.
 test('post-receipt refresh gives the model a new read ticket without executing another action',async t=>{
-  const {qaService}=await import('../src/model-qa.js')
+  const {qaService}=await import('../integrations/dsh/legacy/src/model-qa.js')
   const {EventEmitter}=await import('node:events')
   const {readdirSync}=await import('node:fs')
   const dir=mkdtempSync(join(tmpdir(),'pawnshop-live-job-'))

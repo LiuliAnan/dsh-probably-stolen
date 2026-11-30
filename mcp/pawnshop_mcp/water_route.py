@@ -6,6 +6,7 @@ import time
 from .policy import WATER_PERKS, nonnegative
 from .retail import RetailShift, buyer_budget
 from .shift import Review, Shift, StaleActionBeforeDispatch, PROFILE
+from .visible_water import GRADES, durability, grade, plain, single_pattern, volume
 from .water_appearance import SKIP as VISUAL_WATER_SKIP, from_item_detail
 from .water_memory import read_item_water_memory
 from .water_customers import BUY_INTENTS, SELL_INTENTS, assessment, batch_matches
@@ -13,7 +14,6 @@ from . import water_staples as staples
 
 WATER_PROFILE = PROFILE | {'scenario_id':'water_merchant', 'perk_ids':list(WATER_PERKS)}
 BOTTLES = {'瓶装水（小）', '瓶装水（标准）', '瓶装水（大）'}
-GRADES = ('沟渠水', '铁锈水', '幽灵水', '基础水', '优质水', '纯水')
 KIT = '水质检测试剂盒'
 STRIP = '水质检测试纸'
 PURIFIER = '海德拉科技微型净水器'
@@ -26,44 +26,12 @@ TRIAL_BUY_CAP = 40
 EXTRA_CASH_RESERVE = 45
 
 
-def plain(text):
-    return re.sub(r'<[^>]+>', '', text or '').strip()
-
-
 def small_print_control(rows):
     # The Rev13 localized button differs from the older Wiki caption.
     matches = [r for r in rows if r.get('available') is True and r.get('disabled') is False
                and r.get('requires_hold') is False and plain(r.get('text')) in {'打印小号水瓶','开始打印流程'}
                and str(r.get('action_id','')).startswith('machine_button:')]
     return matches[0] if len(matches)==1 else None
-
-
-def single_pattern(pattern, text):
-    hits = re.findall(pattern, plain(text))
-    if len(hits) != 1:
-        raise Review('missing_or_ambiguous_native_water_reading')
-    return hits[0]
-
-
-def volume(text):
-    amount, capacity = map(int, single_pattern(r'(\d+)\s*m[lL]\s*/\s*(\d+)\s*m[lL]', text))
-    if not 0 <= amount <= capacity or capacity <= 0:
-        raise Review('invalid_native_water_volume')
-    return amount, capacity
-
-
-def durability(text):
-    now, maximum = map(int, single_pattern(r'耐久度[：:]\s*(\d+)\s*/\s*(\d+)', text))
-    if not 0 <= now <= maximum or maximum <= 0:
-        raise Review('invalid_native_water_durability')
-    return now, maximum
-
-
-def grade(text, *, labelled=False):
-    text = plain(text)
-    prefix = r'(?:\[\s*(?:已贴标|标签)\s*\]|(?:已贴标|标签)[：:])' if labelled else r'(?:\[\s*已检测\s*\]|已检测[：:])'
-    m = re.fullmatch(r'(?:'+prefix+r'\s*)?('+'|'.join(GRADES)+r')', text)
-    return m[1] if m else None
 
 
 def verify_certified_bottle(text, batch):

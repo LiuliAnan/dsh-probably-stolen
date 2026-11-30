@@ -1,0 +1,1131 @@
+{
+  "version": 1,
+  "cards": [
+    {
+      "id": "water:retail-business-cycle",
+      "title": "可持续营业：用可交付商品引流，先变现，再扩备货",
+      "topic": "shift",
+      "aliases": [
+        "合理营业",
+        "水商闭环",
+        "先回款",
+        "小瓶分装",
+        "食品 日用品 周转",
+        "逐客清柜",
+        "顾客群体",
+        "营业计划"
+      ],
+      "conditions": [
+        "独立普通水商档，查看当天现金、原版库存、可见设施和展品；历史示例不是当日报价。"
+      ],
+      "steps": [
+        "把开局可卖商品和需要加工的原料分开；先决定今天需要买家还是需要供货。普通商品引买家，霓虹灯牌引卖家；开门后换展品只影响次日。",
+        "比较已有空瓶的实际容量和预计订单规格。若便携净水器可用，可做一批、看磨损、用一张纸终检；已匹配的标签不必重贴。找不到销路不为了使用原料而加工整桶。",
+        "对卖水客逐件用外观、实报价、同批样本和保守销路判断；给价格合理、可能买的未识别品优先花试纸。很便宜的常见食品或日用品也可成为短周转试单，不要把现金灌进一堆备件。",
+        "买家出现后先读需求。真实买方价格才影响成交；对直接出售和继续持有做比较，不用低等级水硬塞给求高等级的客人。",
+        "每访结束前收好己方货、把顾客暂存商品退回；空柜才关门。现金覆盖必付账单后清洁，按次晨报告和现金复核。"
+      ],
+      "verification": "对照销售实收、未售采购占款、检测次数、每晚清洁和原版账本；只有可配对的买卖才能直接计算价差，不能把开局资产变现算成净利。",
+      "references": [
+        "water:supplier-appraisal",
+        "water:source-memory",
+        "water:working-capital",
+        "shop:night-cleaning"
+      ],
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live"
+    },
+    {
+      "id": "water:supplier-appraisal",
+      "title": "卖水客：逐瓶估值，先询价再决定是否检测",
+      "topic": "trade",
+      "aliases": [
+        "基础水 收购",
+        "卖水客",
+        "逐瓶询价",
+        "收购基础水",
+        "供货水",
+        "拾荒客"
+      ],
+      "conditions": [
+        "能读到当前卖家的单瓶容量、外观和标签；有现行现金、库存及原版询价入口"
+      ],
+      "steps": [
+        "基础水或疑似优质水先分开估计可直接转卖、低成本升级、普通待净化原水三条用途；净水器没电只淘汰该加工路径，不自动否掉其他用途。",
+        "先核该实例实价，比较保守档与可能真实档下的购买意向。只有两种结果会改变成交，且可达试纸时，才在付款前验该件；标签写得最高不代表一定是唯一或最佳验货候选。按低档也有用途才考虑省纸试单。不从一瓶样本推断其余瓶。",
+        "打开试纸盒后，核对目标实例 price_evidence.last_seen_same_visit_price。没有这瓶的单件价，不用整批总价、估值或其他瓶代替；先询价或不测。已经决定不买整批，则不为整批补测。",
+        "用实际报价、保守销路、持有成本、现有库存、资金储备和用品缺口共同决定，不盲买整批。"
+      ],
+      "verification": "逐瓶记录估值、正式报价、已测或未知的质量、采购/拒绝原因；实买按原版回执与库存核对。",
+      "references": [
+        "guide-v1.2:p11-supplier",
+        "api:native-water-trade"
+      ],
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live"
+    },
+    {
+      "id": "shop:night-cleaning",
+      "title": "清洁服务：空柜不等于门前已打扫",
+      "topic": "night",
+      "aliases": [
+        "清洁服务",
+        "垃圾清理",
+        "打扫店面",
+        "店门前垃圾",
+        "收柜和清洁",
+        "夜间清洁"
+      ],
+      "conditions": [
+        "原版夜间服务已解锁并展示现行清洁价、总费用与现金",
+        "检查垃圾桶中没有需要保留的物品"
+      ],
+      "steps": [
+        "交易结束检查前后两柜，把确认自有的物品收纳到仓；这不处理门外垃圾。",
+        "睡觉前独立评估清洁服务，通常长期漏清不划算；预算约束使用实际报价和需预留的钱。",
+        "若选择清扫，重新读原版勾选状态和总费用再结算；次晨读原版清扫结果。",
+        "保险是独立可选服务。若原版报告仍有开张防盗保护，保护期内常规保险重复。普通跳过教学的同版本水商独立档，首夜后原版均报还剩3晚；首晚没晨报不等于没保护，这是开局先验，不覆盖其他剧本或本档反证。已有晨报读当日 night.opening_protection；到期后再按现价、暴露库存和可承受损失决定。"
+      ],
+      "verification": "柜台空、服务已选、账本实际扣款和次晨已打扫是独立证据；不拿任何一个替代其余。",
+      "references": [
+        "wiki:janitorial-service"
+      ],
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live"
+    },
+    {
+      "id": "water:small-night",
+      "title": "直供沟渠水：先跑 1.5 L 小批",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "shift",
+      "aliases": [
+        "沟渠水",
+        "直供",
+        "水龙头",
+        "台式净水器",
+        "过夜",
+        "1.5L",
+        "电池"
+      ],
+      "conditions": [
+        "已向王尔德解锁沟渠水直供",
+        "台式净水器、空桶或大瓶、电源、可用于成品的检测工具"
+      ],
+      "steps": [
+        "只用空的同源容器接水，装 1.5 L 做小批。",
+        "预确认本晚供电；晨间先核验容器、容量和同一电源，再测成品。"
+      ],
+      "verification": "成品实测合格并匹配标签才卖；没有检测工具就留样，不预测纯度。",
+      "references": [
+        "guide-v1.2:p22-25",
+        "run366:D3"
+      ]
+    },
+    {
+      "id": "water:raw-water-procurement",
+      "title": "幽灵水和低质水：询价、比较加工产能和销售路径",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "trade",
+      "aliases": ["幽灵水", "铁锈水", "沟渠水", "低质水", "原水进货", "海德拉", "净化耐久", "错标水"],
+      "conditions": ["已看见本件货和实际容量；标签/外观不是实测", "区分原版逐件报价、批发总价与提示估值"],
+      "steps": [
+        "逐件比较直接交给接受低档水的买家、海德拉到基础档、台式机夜间加工（已有电和可达设备时）、不买而用已有库存或水管。价钱会改变取舍就摆一件进后柜再问，试纸仅解决影响采购/交付的疑点。",
+        "海德拉每开始100 mL耗1耐久（750 mL耗8，2 L耗20），目标基础档98%，工具真实可达和有耐久才成立。现有便携耐久不能当免费无限，也不是等额现金；若已有足量原水，比较真正稀缺的成品、容器和销路。",
+        "错标不按高档价收，不外推到其他瓶；低报价且有交付或加工用途仍可考虑。原料卖不上价不等于加工后卖不上价。",
+        "送客时逐件引用当前 review_evidence。若实际价可能改变结论，填 depends_on_price=true 并引用本件 single_price；未测或另一瓶错标不算独立风险。即使便宜也不买时，引用确有的同件风险、同用途库存或实际产能限制。"
+      ],
+      "verification": "原版实付、加工回执、同批成品检测和卖出实收分别核对；只看到新标签不宣称测得98%。",
+      "references": ["guide-v1.2:p9-12-source", "guide-v1.2:p18-21-treatment", "wiki:working-pipes"]
+    },
+    {
+      "id": "water:large-night",
+      "title": "加大批量：机净化后再决定投药",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "shift",
+      "aliases": [
+        "2.25L",
+        "2.5L",
+        "净水药片",
+        "幽灵水",
+        "加药",
+        "扩大产量",
+        "放大",
+        "后投"
+      ],
+      "conditions": [
+        "有可追踪水批、能复测、有药片"
+      ],
+      "steps": [
+        "先过夜机净化，再根据该批出水决定是否补药。",
+        "反应后取成品数据，不拿中途体积或过夜前纯度作验收。"
+      ],
+      "verification": "没达到相应档位就降级按真实水质经营，或待检留样；不重复盲投。",
+      "references": [
+        "guide-v1.2:p24-25",
+        "run366:D4"
+      ]
+    },
+    {
+      "id": "water:quality",
+      "title": "检测、质疑与正确贴标",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "shift",
+      "aliases": [
+        "试纸",
+        "检测",
+        "净水",
+        "扫描",
+        "优质水",
+        "鉴伪",
+        "贴标",
+        "颜色"
+      ],
+      "conditions": [
+        "核对当前容器与样本",
+        "有真实工具面板"
+      ],
+      "steps": [
+        "标称和颜色不是检测。先读实际水质；匹配真实标签。",
+        "分装保留母批来源，不冒称新瓶直接实测；混水、补水或加工后旧结果只作历史。"
+      ],
+      "verification": "不能确认就不按高档位成交；检材不足优先补货。",
+      "references": [
+        "guide-v1.2:p11",
+        "run366:D1-D2"
+      ]
+    },
+    {
+      "id": "water:packaging",
+      "title": "顾客带空瓶：可以分别售水与回购",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "trade",
+      "aliases": [
+        "空瓶",
+        "瓶子",
+        "分装",
+        "整瓶",
+        "大瓶",
+        "标准瓶",
+        "续装",
+        "包材",
+        "容量"
+      ],
+      "conditions": [
+        "当前顾客和柜台已完整观察"
+      ],
+      "steps": [
+        "客户空瓶不阻塞自有整瓶销售；整瓶按自己的真实报价成交。",
+        "成交后或包材短缺时，核对未拥有空瓶容量，移到购买区读价再买。",
+        "优先保留 6 L 工艺桶和水罐。"
+      ],
+      "verification": "整瓶和顾客原瓶续装是不同动作。续装未证实，不代报成功。",
+      "references": [
+        "guide-v1.2:p16",
+        "run366:D4"
+      ]
+    },
+    {
+      "id": "water:wholesale",
+      "title": "水贩批发：比较单位成本和库存",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "restock",
+      "aliases": [
+        "批发",
+        "拾荒客",
+        "基础水",
+        "水贩",
+        "采购",
+        "周转"
+      ],
+      "conditions": [
+        "能完整确认各容器标称/外观/容量和原版批发报价"
+      ],
+      "steps": [
+        "以每升成本、瓶价值、复测耗材和下一轮预期销量比较。",
+        "把当前库存、应付租金和必要夜费放在采购前算。"
+      ],
+      "verification": "标签不是化验；库存已有或检测不足，不因折扣多买。",
+      "references": [
+        "run366:D3",
+        "run366:D4"
+      ]
+    },
+    {
+      "id": "water:price",
+      "title": "预算不足时先换规格，不默认抹零",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "trade",
+      "aliases": [
+        "议价",
+        "抹零",
+        "预算",
+        "报价",
+        "零售",
+        "实收"
+      ],
+      "conditions": [
+        "同一客户仍在、原版报价和预算已稳定"
+      ],
+      "steps": [
+        "用真实需求与现有认证瓶先选合适规格, 再用原版报价确认。",
+        "先按报价售卖；另有确认才算实际抹零，议价也可能压低预算。"
+      ],
+      "verification": "每笔只接受已核对的报价和实收；不把原报价当成交。",
+      "references": [
+        "run366:D1-D2",
+        "run366:D3"
+      ]
+    },
+    {
+      "id": "water:restock",
+      "title": "检材不足和周日扫描仪",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "restock",
+      "aliases": [
+        "试纸耗尽",
+        "扫描仪",
+        "周日",
+        "博士",
+        "补货",
+        "日用品",
+        "电流转换器"
+      ],
+      "conditions": [
+        "需要补给、预算保留租金",
+        "原版货单和价格已见"
+      ],
+      "steps": [
+        "检材用完时保留未验批次，只售可验证的既有库存。",
+        "不按固定张数盲补：下一次关键验收前预计不够，或眼前补货难得时，先问单件实价与可见数量、估每次检测成本；留刚性周转和租金。盒内不可见时按有限试单预算决策，购后点实际张数。",
+        "向博士查可复用扫描仪价格；周日对比当期实报价，不假定必打折。"
+      ],
+      "verification": "若缺电或扫描工具，先卖已检水和减少加工，不把风险转成错标。",
+      "references": [
+        "guide-v1.2:p11",
+        "run366:D4"
+      ]
+    },
+    {
+      "id": "water:rent",
+      "title": "保租、夜结和现金对账",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "night",
+      "aliases": [
+        "租金",
+        "清洁",
+        "保险",
+        "夜结",
+        "存档",
+        "过夜",
+        "停点",
+        "账本"
+      ],
+      "conditions": [
+        "已经关店",
+        "真实夜间项目可见"
+      ],
+      "steps": [
+        "采购前保留租金和必要夜费，按实付记录。",
+        "关店睡眠后以明日日期、夜间报告及原版后态为证。"
+      ],
+      "verification": "未知原版结果冻结写入；只对有证据的落盘报告已存档。",
+      "references": [
+        "run366:D1-D2",
+        "run366:D3",
+        "run366:D4"
+      ]
+    },
+    {
+      "id": "water:source-memory",
+      "title": "按来源、批次记忆和外观分配试纸",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "shift",
+      "aliases": [
+        "管道畅通",
+        "工业排放管",
+        "开局水质",
+        "开局幽灵水",
+        "同批记忆",
+        "已测水",
+        "水的颜色",
+        "少用试纸",
+        "铁锈水",
+        "省试纸"
+      ],
+      "conditions": [
+        "默认普通水商开局且原版来源一致",
+        "同一容器移位置不等于换容器；补水、混合或加工后的液体不直接沿用旧读数"
+      ],
+      "steps": [
+        "开局特定大瓶为幽灵水，开局储桶及管道畅通特性接出的水按铁锈水原料处理，不把标签或攻略当作纯度测量。水管纯度可能随日变化，不预设数值。",
+        "只用当前原版 water_memory.available 判定。只移柜/入库、改标签或跨日，不会单独让仍有效的原瓶同批记录失效；只因这些变化不重测。新灌、混合、净化后，旧读数不能证明新成品。分装接收瓶不继承源瓶的历史；仅当原版仍标记可用时，源瓶余量保留历史并考虑累计舍入。",
+        "water_appearance 读取瓶/壶的原版液体图层。红色和明显深色可筛掉可疑采购；蓝色和近蓝深色不代表可饮用。优先将试纸用于最终准备出售的批次。"
+      ],
+      "verification": "来源、海德拉用量和原版自动标签可辅助备货，不是实测，也不等同于适合该买家的交付。开店前若检测能改变唯一主展品选择才用纸，预计搭售的候补留到有明确实价和预算；不能把同款另一瓶当作已测。",
+      "references": [
+        "wiki:working-pipes",
+        "wiki:water-quality",
+        "run366:D1-D2"
+      ]
+    },
+    {
+      "id": "water:working-capital",
+      "title": "现金紧时用食品和日用品小额周转",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "trade",
+      "aliases": [
+        "杂物",
+        "食品",
+        "食物",
+        "日用品",
+        "资金不足",
+        "周转",
+        "牙膏",
+        "厕纸",
+        "低本进货",
+        "杂货试单",
+        "轻食能量棒",
+        "没有眼前买家"
+      ],
+      "conditions": [
+        "保留租金、夜费缓冲与尚未投入的净水器授权预算",
+        "只用当前原版报价和需求，不囤易腐货"
+      ],
+      "steps": [
+        "先处理明确的售水需求和重要水务包材。混合供货时选最可能周转的一件便宜食品、普通饮料或日用品询原版单价；没有眼前买家不等于没有销路，比较下次能否通过展示接触对应需求。",
+        "有可兑现的需求预期且占款小才买。已买货本访次收仓，在后续开店前按实际库存和预期来客选择展示；匹配买家到柜后核对本件进价和本次原价。",
+        "未证实销路的同款最多试收一件。已购同件只在符合顾客兴趣、预算及最低毛差时售出；预期开价不入账。",
+        "同一大类不等于同款：某件医疗品卖出只说明本件的销路，不能给另一种医疗品套用历史成交价或零售加成作保底。",
+        "试买不同品类也要合计占款，与现金、已备货和已发生的回款对照；不要把每件都称为独立的小额试单。开门前按今天可售库存和采购目标选择陈列，不保留不匹配的水样或招牌。"
+      ],
+      "verification": "只把同一实例的真实进价和实收相减作为已实现杂货毛差；未售成本仍占现金。",
+      "references": [
+        "wiki:display-category",
+        "wiki:staple-prices"
+      ]
+    },
+    {
+      "id": "water:supplier-gate",
+      "title": "卖水客：原料缺口、报价、试纸与处理产能",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "restock",
+      "aliases": [
+        "卖水客",
+        "收水",
+        "收购水",
+        "进水",
+        "原水报价",
+        "原水采购"
+      ],
+      "conditions": [
+        "先区分可直接转售的成品与必须加工的原水；没有净水设备不等于优质成品不值得买",
+        "对原水比较手里已有原料、水管供给、空加工位和实际净化成本",
+        "试纸在真正影响采购取舍或成品终检时使用，不以买家户数或瓶数配额"
+      ],
+      "steps": [
+        "先看瓶容积、颜色和历史样本，不把颜色当等级。",
+        "用具体实例的原版单件报价比较预算、保租储备和处理成本。先排除容量、实价或销量明显不合适的候选；只有读数能改变收货决定时才在付款前检测所选实例。",
+        "给标优质或纯水的溢价做降档比较：若按基础档或待处理原料估就不会支付当前这瓶实价，而且没有同批实测，保留顾客、关议价后先尝试验该瓶；原版不可验就不按高档溢价买。普通浅色不支持高档。一瓶错标不代表全批同档；若只要部分瓶，逐件买，不走全批批发。",
+        "原水买入后单独加工，按新成品的真实档位复检、贴标；未加工且同批证据可靠的成品不重复检测。"
+      ],
+      "verification": "逐瓶记实价、同批证据和取舍；只有同件的真实买入与转售回执可计算直接买卖价差。",
+      "references": [
+        "guide-v1.2:p11",
+        "wiki:working-pipes",
+        "wiki:water-quality"
+      ]
+    },
+    {
+      "id": "water:display-conversion",
+      "title": "开店前按可交付库存区分商品招买家与招牌找货源",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "trade",
+      "aliases": [
+        "展示",
+        "货源 回款",
+        "水样上架",
+        "客户转化",
+        "商品招买家",
+        "铁锈水展示"
+      ],
+      "conditions": [
+        "原版顾客群体预览若打开才是当前陈列证据；商品档位、买家要求与成交必须另外核对。"
+      ],
+      "steps": [
+        "缺货才考虑供货招牌，缺回款按确实能交付的库存类别上架，开店前完成。水桶原料刚测过并不增加档位。",
+        "没有可交付的饮用档，不把铁锈水、沟渠水当水买家样品；仍可按明确的低档需求、合适规格和真实报价考虑直接出售，或留作加工。",
+        "基础展示柜只有一个商品买家名额，类别按展示合计价值排序；供货招牌用另一组普通来客名额。先确保今天想回款的品类不被高值杂货挤掉；不同顾客的水质要求不能继承。"
+      ],
+      "verification": "吸引原因不是买方需求；比如有水展示仍可能吸引只收种子的农场主。制作和用纸前先看本客原话和面板兴趣，未确认时先用现货核价；实际回款才是销售。",
+      "references": [
+        "wiki:display-category"
+      ]
+    },
+    {
+      "id": "water:sale-economics",
+      "title": "卖水底价、预计直接成本与盈利周转",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "topic": "trade",
+      "aliases": [
+        "卖水底价",
+        "低价卖水",
+        "水商利润",
+        "预计贡献",
+        "基础水周转",
+        "优质水底价"
+      ],
+      "conditions": [
+        "同一合格批次和真标签",
+        "当前顾客明确接受、原版报价已出现",
+        "查看当前发布的经营策略"
+      ],
+      "steps": [
+        "按每 100 mL 档位底价和单瓶预计直接成本加最低贡献两条线判断。",
+        "估值包括包材或原水连瓶本金、加工耗材、实际用纸估值和过夜电；原版报价不因底价提高。",
+        "基础水只有资金需要周转时可用较低的周转底价；其余时间用常规底价。没明确高档需求先用较低的适配档。"
+      ],
+      "verification": "实收和估计贡献分开；净水机、租金等固定支出另计，不把估计贡献叫净利。",
+      "references": [
+        "wiki:water-quality",
+        "run366:D1-D2",
+        "run366:D3"
+      ]
+    },
+    {
+      "id": "water:right-size-060",
+      "title": "按原版预算和可证底价挑水瓶",
+      "topic": "trade",
+      "aliases": [
+        "规格选择",
+        "预算不够",
+        "小瓶优先",
+        "大瓶报不动",
+        "抹零"
+      ],
+      "conditions": [
+        "已知原版顾客预算、真实需求及同批认证库存"
+      ],
+      "steps": [
+        "先排除即使按最低档位底价和乐观成本也超过预算的瓶；合适的小瓶直接走原版报价。",
+        "不把攻略的固定单位价当实际报价，不擅自抹零或降级；真实报价和账本仍决定成交。"
+      ],
+      "verification": "预筛未发生搬运或折扣；成交仍有唯一同批瓶、实际报价和现金回执。",
+      "references": [
+        "guide-v1.2:p44-46",
+        "api:native-water-trade"
+      ],
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live"
+    },
+    {
+      "id": "water:scanner-capital-060",
+      "title": "AquaScan：用实扫节省检材，设备回本单独评估",
+      "topic": "restock",
+      "aliases": [
+        "AquaScan",
+        "扫描仪投资",
+        "污染物",
+        "博士周日",
+        "试纸回本"
+      ],
+      "conditions": [
+        "实扫要求自有、可达、单件扫描仪；买入要求可核验原版报价、刚性储备与预计使用量"
+      ],
+      "steps": [
+        "有仪器优先给成品做活体扫描；试纸是无仪器时的备选，同批样本仍可核对复用。",
+        "扫描后看污染物决定下一步工艺；分装或混水会改变对象，成品瓶应单独验证。",
+        "盒内不可见时按正常玩家信息计算：用余下授权日、手头试纸、近期消耗、租金/夜费和已买旧盒实点数量决定上限。首盒留有限探索预算；不把估值当本盒数量。"
+      ],
+      "verification": "自有 AquaScan 与目标原版面板绑定。夜访只有实际到店货单、原版报价和运营储备都合格才购买；不可见的盒内数量只在买到手后点验。",
+      "references": [
+        "guide-v1.2:p11",
+        "wiki:water-quality",
+        "api:native-water-measure"
+      ],
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live"
+    },
+    {
+      "id": "water:rollout-060",
+      "title": "水商发展顺序：现金流、检材、产量，再到自动售水",
+      "topic": "shift",
+      "aliases": [
+        "水商阶段",
+        "第二租期",
+        "规模化",
+        "集水器规划",
+        "售水机",
+        "兑水配平",
+        "纯水路线"
+      ],
+      "conditions": [
+        "先完成一周带回执的零售现金循环；高阶路线需要独立验证原版设备、所需电量和各自出水标准"
+      ],
+      "steps": [
+        "首周分别保留基础水周转与优质水利润线。优先复用原料、瓶子和水批证据，不用颜色承诺档位。",
+        "原生 Skill 仅能明确授权 1–7 个营业日，并在最后次晨报告停派。第 7 天如见房东和原版收租选项，再核当期账单、现金与租金回执；不是第 7 天一到就自动扣款。",
+        "配平实验台 bridge/water_blend_bench.py 可按实测纯度和原版 5/25 mL 量具计算候选，不派发命令；混合后必须重新实扫。原厂净水器的 99.01% 成品不走这条稀释路线。",
+        "已安装、独立供电且零售有余量时，给自动售水机的对应等级空槽试装一个有同批质量凭据的样本；次晨核对用水和机内余额，实际收款才计入现金。"
+      ],
+      "verification": "台式机、扫描、供电与售水各自核实际投入和效果，不能把机内余额当已收款。人脉菜单当前报价不是自动购买许可。配平仍先给离线建议。",
+      "references": [
+        "guide-v1.2:p22-25",
+        "guide-v1.2:p44-46",
+        "api:native-vending-validation"
+      ],
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live"
+    },
+    {
+      "id": "water:native-plant",
+      "title": "台式净水器、扫描仪、水瓶打印与供电",
+      "topic": "restock",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "aliases": [
+        "台式净水器",
+        "水瓶打印机",
+        "补货",
+        "供电",
+        "能量电池",
+        "水质扫描仪",
+        "原版设备"
+      ],
+      "conditions": [
+        "仅看自己的设备与原版可达槽；从当前顾客报价或已持有设备解决短缺。"
+      ],
+      "steps": [
+        "开局水瓶打印机约有 25 kJ，当前电量以原版读数为准。小瓶需要 4 kJ，保留下一晚电量和可卖水，不为堆空瓶打印。核新瓶、耗电与具体容量后收进库存。 没有仓库备用电池时，也要核对已安装的能量电池；若原版可拆可装，可把打印机余电换给夜间净水，不误判缺电。尚无替代时，唯一电池属于生产资产，不拿来做普通杂货周转。",
+        "台式净水器把有原水的容器装入 water_container，并单独接电。原版夜结时处理；用同一件容器的污染物变化或原版昨夜移除量核验。取回成品复测后再贴标/售卖。",
+        "水质扫描仪的成分读数只绑定本次同一件；有它不再为同一用途耗试纸。能源电池充电看店铺供电、全轮用电、转换器启停和实际费率；别把转换器报价当已支付。"
+      ],
+      "verification": "区分设备打开、适配原版准入、实际产物、样本终检、钱包/电量变化；每个独立证明。",
+      "references": [
+        "guide-v1.2:p16",
+        "guide-v1.2:p22-25",
+        "api:native-water-measure"
+      ]
+    },
+    {
+      "id": "shop:native-commitments",
+      "title": "王尔德人脉、自动售水余额、周租与现金买断",
+      "topic": "night",
+      "kind": "rule",
+      "authority": "reviewed_playbook_not_live",
+      "aliases": [
+        "人脉解锁",
+        "电话",
+        "售水机 收款",
+        "周租",
+        "房租",
+        "买断",
+        "房东"
+      ],
+      "conditions": [
+        "只在当期原版页签、联系人、当前房东对话里使用显示选项；授权最多七天，不自动续跑。"
+      ],
+      "steps": [
+        "王尔德名片号码 8376，必须用原版已开放电话/名片入口。选中详情不扣钱，付款先用恩惠；对照实际解锁事件与钱包，把采购成本与后续到访分开。",
+        "原版售水机有基础/优质/纯水三槽。放入与已测水质匹配的有水容器（或原版允许的源设备）并另接电源。次晨核水量和余额；全额转入钱包后才算收款。",
+        "首租通常于第 7 天遇房东；仅按当前原版应付与已出现按钮决策。买断需当场完整现金，普通前 50 天 12000 仅供预算。买断须核原版房款、产权、结束租约及实际结局；不要用历史价付款。"
+      ],
+      "verification": "租金、人脉实付、旁路转换器耗费、夜费、产权款、机器未取余额和已收款分列。",
+      "references": [
+        "api:native-vending-validation"
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "id": "guide-v1.2:p11-supplier",
+      "title": "水商攻略 V1.2 第 11 页：收购水与成本",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_not_current_observation",
+      "aliases": [
+        "水商 V1.2 收购"
+      ],
+      "excerpt": "攻略区分可信供水来源、可疑标签与常见外观；优质水直接周转往往利润低。低价高质量幽灵水或基础水有不同处理路线，未购、未测时不当作确定品质。",
+      "page_start": 11,
+      "page_end": 11
+    },
+    {
+      "id": "wiki:janitorial-service",
+      "title": "简中 Wiki：清洁服务和店铺吸引力",
+      "kind": "guide",
+      "source": "D:/AI-Workspace/probably-stolen-wiki-offline/markdown/zh-hans/guides/janitorial-service.md",
+      "authority": "guide_not_current_observation",
+      "aliases": [
+        "清洁原文",
+        "吸引力损失"
+      ],
+      "excerpt": "垃圾桶物品和门前垃圾是两回事；空垃圾桶时不付清洁费也会积累门外垃圾。服务在睡前清单付款，次晨报告可验证打扫。费用以原版结算界面为准。"
+    },
+    {
+      "id": "guide-v1.2:p11",
+      "kind": "guide",
+      "title": "第 11 页 · 检材与水质扫描仪",
+      "source": "guide-v1.2",
+      "origin_title": "究极一图流攻略：揭开水商的全部奥秘！V1.2",
+      "authority": "guide_advice_not_live",
+      "edition": "Rev116",
+      "sha256": "041117275086D02ABC7BB5AB96B1B2EF7CCC47290964904601596C328D7ADEF1",
+      "excerpt": "攻略建议周日比较博士处扫描仪的折扣；扫描仪可以重复测，并可读污染物。折扣与货单不能用本页替代现场。",
+      "aliases": [
+        "扫描仪",
+        "试纸",
+        "周日",
+        "博士"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p16",
+      "kind": "guide",
+      "title": "第 16 页 · 容器和水瓶打印",
+      "source": "guide-v1.2",
+      "origin_title": "究极一图流攻略：揭开水商的全部奥秘！V1.2",
+      "authority": "guide_advice_not_live",
+      "edition": "Rev116",
+      "sha256": "041117275086D02ABC7BB5AB96B1B2EF7CCC47290964904601596C328D7ADEF1",
+      "excerpt": "常用瓶容量为 2 L、750 mL、450 mL；空容器属于日用品。打印容量和可用规格依赖设备升级。",
+      "aliases": [
+        "空瓶",
+        "容量",
+        "打印",
+        "水罐"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p22-25",
+      "kind": "guide",
+      "title": "第 22–25 页 · 台式净水器",
+      "source": "guide-v1.2",
+      "origin_title": "究极一图流攻略：揭开水商的全部奥秘！V1.2",
+      "authority": "guide_advice_not_live",
+      "edition": "Rev116",
+      "sha256": "041117275086D02ABC7BB5AB96B1B2EF7CCC47290964904601596C328D7ADEF1",
+      "excerpt": "晚间机器对装入的液体去除污染物，处理量随原水污染、体积和模组变化。攻略将无加药沟渠水建议量与加药路线分开。",
+      "aliases": [
+        "净水器",
+        "沟渠水",
+        "过夜",
+        "小批"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p24-25",
+      "kind": "guide",
+      "title": "第 24–25 页 · 放大批量、先机后药",
+      "source": "guide-v1.2",
+      "origin_title": "究极一图流攻略：揭开水商的全部奥秘！V1.2",
+      "authority": "guide_advice_not_live",
+      "edition": "Rev116",
+      "sha256": "041117275086D02ABC7BB5AB96B1B2EF7CCC47290964904601596C328D7ADEF1",
+      "excerpt": "在净水器单跑产出不足时，攻略用先机器后药片的路线。表格是来源版本的计划量，不是当前构建的同批检测。",
+      "aliases": [
+        "加药",
+        "净水药片",
+        "2.25L",
+        "2.5L",
+        "铁锈水"
+      ]
+    },
+    {
+      "id": "run366:D1-D2",
+      "kind": "sample",
+      "title": "第 1–2 天 · 鉴伪、手工净化、兑水",
+      "source": "run366",
+      "origin_title": "366 档 · 普通水商实机记录",
+      "authority": "historical_sample_not_live",
+      "edition": "100-Rev13 / APIbridge 0.17.8",
+      "sha256": null,
+      "excerpt": "一瓶标称优质水实测 98.26%，对质后 30 买入。两瓶分别处理后 99.20% / 99.23%，与 300 mL 基础水混合并复测为 1786 mL、99.01%，售 133。另有报价 25、抹零实售 14。",
+      "aliases": [
+        "鉴伪",
+        "兑水",
+        "98.26",
+        "抹零"
+      ]
+    },
+    {
+      "id": "run366:D3",
+      "kind": "sample",
+      "title": "第 3 天 · 1.5 L、实际成交与批发",
+      "source": "run366",
+      "origin_title": "366 档 · 普通水商实机记录",
+      "authority": "historical_sample_not_live",
+      "edition": "100-Rev13 / APIbridge 0.17.8",
+      "sha256": null,
+      "excerpt": "1500 mL、85.18% 沟渠水夜后仍为 1500 mL、99.01% 优质水，电池 25→21 kJ。同批两瓶各售 57。基础水批发 3.5 L 实付 128（逐件报价 159）；另有一瓶议价 40→44，而客人预算 80→72。",
+      "aliases": [
+        "1.5L",
+        "99.01",
+        "过夜",
+        "批发",
+        "议价"
+      ]
+    },
+    {
+      "id": "run366:D4",
+      "kind": "sample",
+      "title": "第 4 天 · 2.25 L、补药、空瓶、博士",
+      "source": "run366",
+      "origin_title": "366 档 · 普通水商实机记录",
+      "authority": "historical_sample_not_live",
+      "edition": "100-Rev13 / APIbridge 0.17.8",
+      "sha256": null,
+      "excerpt": "2250 mL 夜后 97.56%，用一片药后成 2211 mL、99.28%；分装实售 148+20。向该客回购三种空瓶实付 9/5/4。博士扫描仪实报价 230，未买；第 5 天清晨现金 488，待复测。",
+      "aliases": [
+        "2.25L",
+        "97.56",
+        "99.28",
+        "空瓶",
+        "扫描仪",
+        "停点"
+      ]
+    },
+    {
+      "id": "wiki:working-pipes",
+      "kind": "source",
+      "topic": "shift",
+      "title": "Wiki｜开局特性：管道畅通",
+      "authority": "community_wiki_not_live_state",
+      "aliases": [
+        "管道畅通",
+        "存款"
+      ],
+      "source": "D:/AI-Workspace/probably-stolen-wiki-offline/markdown/zh-hans/wiki/starting-traits.md",
+      "excerpt": "管道畅通使开局水管接通并供应铁锈水；不等于出水可饮用。"
+    },
+    {
+      "id": "wiki:water-quality",
+      "kind": "source",
+      "topic": "shift",
+      "title": "Wiki｜水源、水质与检测",
+      "authority": "community_wiki_not_live_state",
+      "aliases": [
+        "材料来源",
+        "水源与检测"
+      ],
+      "source": "D:/AI-Workspace/probably-stolen-wiki-offline/markdown/zh-hans/guides/water-purification.md",
+      "excerpt": "直供出水纯度可能每日不同；幽灵水与更高档水不宜仅凭颜色区分。试纸读当时样品，扫描仪读取当前液体。"
+    },
+    {
+      "id": "wiki:display-category",
+      "kind": "source",
+      "topic": "trade",
+      "title": "Wiki｜陈列柜和来客",
+      "authority": "community_wiki_not_live_state",
+      "aliases": [
+        "日用品客流"
+      ],
+      "source": "D:/AI-Workspace/probably-stolen-wiki-offline/markdown/zh-hans/guides/display-case-and-customers.md",
+      "excerpt": "陈列商品的类别可影响来客与购买意图；现场仍以顾客需求为准。"
+    },
+    {
+      "id": "wiki:staple-prices",
+      "kind": "source",
+      "topic": "trade",
+      "title": "Wiki｜物品基础价值",
+      "authority": "community_wiki_not_live_state",
+      "aliases": [
+        "日用品基准价"
+      ],
+      "source": "D:/AI-Workspace/probably-stolen-wiki-offline/markdown/zh-hans/wiki/items-prices.md",
+      "excerpt": "查食物、饮料和日用品基准价。基准价值用于预算上限，不是当前买卖报价。"
+    },
+    {
+      "id": "guide-v1.2:p44-46",
+      "kind": "guide",
+      "title": "第 44–46 页 · 售水机、配平、抹零和水商成长",
+      "source": "guide-v1.2",
+      "origin_title": "究极一图流攻略：揭开水商的全部奥秘！V1.2",
+      "authority": "guide_advice_not_live",
+      "edition": "Rev116",
+      "sha256": "041117275086D02ABC7BB5AB96B1B2EF7CCC47290964904601596C328D7ADEF1",
+      "excerpt": "区分自动售水的成品等级、配平的纯度与体积约束、抹零的预算条件。优质水配平可把高于档位门槛的纯度转成可售体积；接近 99% 仍需留误差和复测。按设备、原料、销量与购买力分期发展。",
+      "aliases": [
+        "水商阶段",
+        "兑水配平",
+        "抹零来源",
+        "自动售水流程"
+      ]
+    },
+    {
+      "id": "api:native-water-trade",
+      "kind": "source",
+      "topic": "trade",
+      "title": "APIbridge｜原版交易",
+      "source": "D:/AI-Workspace/probably-stolen-apibridge-0.17.7/docs/api/TRADING-API.zh-CN.md",
+      "authority": "bridge_documentation_not_live",
+      "excerpt": "查看当前顾客、正反柜台和原版报价；提交成交后核对物品及现金前后状态。规格预筛的下界不是报价。",
+      "aliases": [
+        "原版报价接口",
+        "交易回执接口"
+      ]
+    },
+    {
+      "id": "api:native-water-measure",
+      "kind": "source",
+      "topic": "restock",
+      "title": "APIbridge｜原版检测与定量工具",
+      "source": "D:/AI-Workspace/probably-stolen-apibridge-0.17.7/docs/api/TOOLS-API.zh-CN.md",
+      "authority": "bridge_documentation_not_live",
+      "excerpt": "水质扫描仪读当前原版面板，试纸保存一次性结果。原版量具无任意毫升输入；5 mL 滴管和 25 mL 量筒有转移验证。转移后复测。",
+      "aliases": [
+        "原版量具",
+        "扫描仪接口",
+        "定量转移接口"
+      ]
+    },
+    {
+      "id": "api:native-vending-validation",
+      "kind": "source",
+      "topic": "night",
+      "title": "APIbridge｜自动售水设备历史验收",
+      "source": "D:/AI-Workspace/probably-stolen-apibridge-0.17.7/docs/validation/S4-VENDING-VALIDATION-20261114.zh-CN.md",
+      "authority": "historical_sample_not_live",
+      "excerpt": "APIbridge 独立历史验收有按品质实测的储水槽、实际夜间减量及收入；不证明本轮宿主已完成自动售水，也不是当前状态。",
+      "aliases": [
+        "售水机接口验收"
+      ]
+    },
+    {
+      "id": "guide-v1.2:index",
+      "title": "V1.2 · 阅读入口：看水源、加工、销路和设备阶段",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "水商攻略 V1.2",
+        "攻略索引",
+        "水商发展阶段"
+      ],
+      "excerpt": "尘仙的小酒窝的 V1.2 对应 Rev116。水商先按实货与销路选货：早期靠收购和已有手工具回款；现金与周转允许时再试直供和台式净水；稳定有余量后再比较收集器或自动售水。不要把攻略路线当强制日程；当前版本、解锁、价格、原版可选动作优先。以下可按页读，未接入机制见 api:scope。",
+      "page_start": 1,
+      "page_end": 4,
+      "references": [
+        "guide-v1.2:p5-8-water",
+        "guide-v1.2:p9-12-source",
+        "guide-v1.2:p13-17-facilities",
+        "guide-v1.2:p18-21-treatment",
+        "guide-v1.2:p22-32-process",
+        "guide-v1.2:p33-36-demand",
+        "guide-v1.2:p43-44-vending",
+        "guide-v1.2:p44-46-planning",
+        "api:scope"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p5-8-water",
+      "title": "V1.2 · 开局物资、六档水质与视觉边界",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "开局大瓶",
+        "开局水质",
+        "六档水质",
+        "水质颜色",
+        "重金属",
+        "水纯度档位"
+      ],
+      "excerpt": "普通水商开局参考：2 L 幽灵水、6 L 铁锈水、三种小到大的空瓶、3 L 水罐、试纸盒和净水工具；带“管道畅通”时查已接的源。攻略六档阈值依次为沟渠低于90%、铁锈90%、幽灵96%、基础98%、优质99%、纯水99.90%；基准每升分别4/10/27/40/60/80，只作估值对照。天蓝色幽灵水可冒充更高档；颜色、标签、出处都不是对当前瓶的测量。",
+      "page_start": 5,
+      "page_end": 8,
+      "references": [
+        "water:source-memory",
+        "water:quality",
+        "api:evidence"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p9-12-source",
+      "title": "V1.2 · 卖家、采购前验货与水管范围",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "卖水客",
+        "冰矿工",
+        "供水过剩",
+        "水管水",
+        "沟渠水直供",
+        "铁锈水直供",
+        "供货路线"
+      ],
+      "excerpt": "水霓虹灯牌引卖家；水资源交易解锁后有定期水商。第 9–11 页指出：供水过剩时冰矿工是优质水可靠来源，普通卖家的优质／纯水标签按假冒风险筛除；部分明确时段的老实拾荒客以及铁锈、幽灵水还有各自的先验。必须先确认可见的身份和事件；这些是 Rev116 攻略经验，未对质或实测不宣称本件已经证伪，身份不明不套用。若即便真货也不值得买，留纸不测；普通来源的基础档标签仍可能错标。高质量幽灵水和基础水有提档空间；铁锈水需有处理产能，优质水直接转卖可能利润薄。水管攻略给沟渠80%–89.99%、铁锈90%–91.5%，不同日不是固定纯度；看本局来源，先核单件价、容量和用途，再决定是否用纸。历史服务价格不代替当前电话报价。",
+      "page_start": 9,
+      "page_end": 12,
+      "references": [
+        "water:supplier-appraisal",
+        "water:supplier-gate",
+        "api:stage_for_quote",
+        "api:test_water_strip",
+        "api:fill_water"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p13-17-facilities",
+      "title": "V1.2 · 收集器质量、储水与容器选择",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "水分收集器",
+        "集水器",
+        "量筒",
+        "大罐",
+        "储水罐",
+        "水瓶规格",
+        "水瓶打印"
+      ],
+      "excerpt": "攻略中收集器的质量影响水档、性能影响产量、效率影响耗电；并联时单机产量会下降，适合稳定回款后的中后期。先分清是缺空瓶、储量、设备电源还是买家预算。小规格适合零售，大罐适合储水和生产，不等于好卖。打印机产物留在输出槽；取回后才能接水或分装。模组布置、容量升级和精确定量另见接口范围；未见按钮不假定可操作。",
+      "page_start": 13,
+      "page_end": 17,
+      "references": [
+        "water:native-plant",
+        "api:print_bottle",
+        "api:unload_device",
+        "api:load_device",
+        "api:pour_water",
+        "api:scope"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p18-21-treatment",
+      "title": "V1.2 · 水的处理工具不等价：滤水、海德拉、药片、紫外线",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "滤水器",
+        "净水药片",
+        "海德拉",
+        "紫外线",
+        "便携净化"
+      ],
+      "excerpt": "攻略中的基础滤水、药片、紫外线对不同杂质起作用，不能混当成一种工具；海德拉适合脏源水达到基础档；第 21 页写原版产生基础水时自动更新标签，不能拿加工回执当实测，也不能把这条线当作优质水生产。海德拉成品单靠过滤或投净水药片不会升优质。打算做台式机产优质水时，攻略通常把投药留在机净化后，其他目标和配方不套用这个顺序。当前 Skill 的 purify_water 只绑定海德拉；其它配方即使攻略有，也不能借该动作执行。",
+      "page_start": 18,
+      "page_end": 21,
+      "references": [
+        "api:purify_water",
+        "api:scan_water",
+        "api:scope"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p22-32-process",
+      "title": "V1.2 · 台式机批量、净化顺序与夜间验收",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "台式净水器",
+        "夜间净化",
+        "先机后药",
+        "小批验证",
+        "滤芯",
+        "净化配方"
+      ],
+      "excerpt": "台式机按杂质顺序清理；脏度、体积、性能和质量会影响结果，攻略表是指定配方与版本的产量预测。早期先选有销路的一小批，对照同容器、准确槽位和可用电源，正常过夜后再验。温和增产与追高纯度是不同路线，规模选择要考虑药片、耐久、电费、容量和实际订单。攻略有滤水/紫外线/模组等组合，不代表 Skill 已接入相应动作。",
+      "page_start": 22,
+      "page_end": 32,
+      "references": [
+        "water:small-night",
+        "water:large-night",
+        "api:load_device",
+        "api:finish_night",
+        "api:scan_water",
+        "api:scope"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p33-36-demand",
+      "title": "V1.2 · 供水事件、陈列引流与来客预算",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "水需求",
+        "轻微缺水",
+        "供水危机",
+        "上层区囤水者",
+        "商品展示",
+        "顾客预算"
+      ],
+      "excerpt": "供水过剩是供货机会，缺水或供水危机可能带来额外买家。普通陈列按品质与展示价值影响买家群，但攻略门槛、天数与预算只是预测；当客原话、兴趣及原版面板明示预算才用于动用耗材或报价。先找合适规格，不为追求成交把原料或错标水当成成品。",
+      "page_start": 33,
+      "page_end": 36,
+      "references": [
+        "water:display-conversion",
+        "water:right-size-060",
+        "api:display_item",
+        "api:present_for_sale",
+        "api:sell_one"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p43-44-vending",
+      "title": "V1.2 · 自动售水：档位、独立供电和实际提现",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "自动售水机",
+        "分档槽",
+        "取款",
+        "售水机供电",
+        "夜间收益"
+      ],
+      "excerpt": "售水机要供电，按档装原版准入的水源；某些设施可作供水源，但设备各自要有可用电。按现场比较夜间销量、供电成本和白天零售价；攻略表是配置示例，不保证产量或收入。正常夜结后分辨机内余额和钱包到账；余额核销只记一次。解锁或升级以当前原版允许项为准。",
+      "page_start": 43,
+      "page_end": 44,
+      "references": [
+        "shop:native-commitments",
+        "api:load_device",
+        "api:collect_fountain",
+        "api:network_select"
+      ]
+    },
+    {
+      "id": "guide-v1.2:p44-46-planning",
+      "title": "V1.2 · 配平、规格、抹零与阶段性扩张",
+      "kind": "guide",
+      "source": "guide-v1.2",
+      "authority": "guide_rev116_not_current_observation",
+      "aliases": [
+        "兑水配平",
+        "混合",
+        "抹零",
+        "水商流程",
+        "零售规格",
+        "量筒"
+      ],
+      "excerpt": "同档不一定值得保留额外纯度：若两批实测且有销路，可用体积加权估算混合，预留舍入裕量，不追理论档位边线；混合后重新验证。例：1 L 99.39% 加 0.39 L 98.00%，理论恰是99.00%，不应当作已核高档成品。若需要 300 mL，可比较从 750 mL 倒满一个空的 450 mL 所留余量；必须核两端实际体积，不能指定 300 mL 直接倒。攻略的抹零偏重声望，正常经营先看是否可通过换规格成交并留有毛差；未接独立控价就不假装可填任意折扣。扩张先问实际需求、补货、供电和回款，不照抄日程。",
+      "page_start": 44,
+      "page_end": 46,
+      "references": [
+        "water:sale-economics",
+        "api:pour_water",
+        "api:drain_water",
+        "api:sell_one",
+        "api:scope"
+      ]
+    }
+  ]
+}

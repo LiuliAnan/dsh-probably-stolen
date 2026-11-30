@@ -8,7 +8,7 @@ from pawnshop_mcp.bridge import Game
 from pawnshop_mcp.settings import Settings
 from pawnshop_mcp.shift import Audit, PROFILE
 from pawnshop_mcp.terminal import REV13, SHA, sha
-from pawnshop_mcp.water_route import WATER_PERKS
+from pawnshop_mcp.policy import WATER_PERKS
 
 
 EXPECTED_WATER_COSTS = {'saving': 1, 'working_pipes': 2}

@@ -26,7 +26,7 @@ def extract(path):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)
-    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'reference' / 'item-prices.json')
+    parser.add_argument('--output', type=Path, default=Path(__file__).resolve().parents[1] / 'pawnshop_skill_mcp' / 'reference' / 'item-prices.json')
     args = parser.parse_args()
     doc = extract(args.source)
     rows = doc.pop('rows')

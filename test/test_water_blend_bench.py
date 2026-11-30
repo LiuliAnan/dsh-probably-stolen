@@ -2,7 +2,7 @@ from pathlib import Path
 from runpy import run_path
 import unittest
 
-plan=run_path(str(Path(__file__).resolve().parents[1]/'bridge'/'water_blend_bench.py'))['blend_plan']
+plan=run_path(str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'/'water_blend_bench.py'))['blend_plan']
 BASE={'fine_ml':1000,'fine_capacity_ml':2000,'fine_display':'99.39','basic_ml':750,'basic_display':'98.00'}
 
 

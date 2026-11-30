@@ -5,8 +5,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
 import model_actions as live
+from pawnshop_skill_mcp import native_actions as native
 
 
 class LiveProtocol(unittest.TestCase):
@@ -64,9 +65,9 @@ class LiveProtocol(unittest.TestCase):
     def test_native_visible_night_total_only(self):
         cash='550<sprite name="c" tint=1 >'
         row={'texts':['你的资金',cash,'总计','8<sprite name="c" tint=1 >']}
-        self.assertEqual(live.nightly_price(row,550),8)
-        self.assertIsNone(live.nightly_price(row,549))
-        self.assertIsNone(live.nightly_price({'texts':['你的资金',cash,'总计','8']},550))
+        self.assertEqual(native.nightly_price(row,550),8)
+        self.assertIsNone(native.nightly_price(row,549))
+        self.assertIsNone(native.nightly_price({'texts':['你的资金',cash,'总计','8']},550))
 
 class ClosingProjection(unittest.TestCase):
     def setUp(self):
@@ -245,7 +246,7 @@ class VisitProjection(unittest.TestCase):
         self.data['readiness'].update(counter_goods_complete=True,negotiation_open=False)
         new,_=self.stage.project()
         self.assertEqual(new['customer']['visit_ref'],old['customer']['visit_ref'])
-        self.assertTrue(any(o['kind']=='stow_owned' and o['item_ref']==live.item_ref(self.goods[0])
+        self.assertTrue(any(o['kind']=='stow_owned' and o['item_ref']==native.item_ref(self.goods[0])
                             for o in new['options']))
 
     def test_pending_original_dialogue_does_not_offer_stale_close_trade(self):
@@ -313,7 +314,7 @@ class VisitProjection(unittest.TestCase):
     def test_display_notice_confirmation_is_bound_to_visible_modal(self):
         self.data.update(store_state=1,customer_id=None,goods=[],can_call=True,can_close=True)
         self.data['readiness']['negotiation_open']=False
-        rendered=live.DISPLAY_NOTICE
+        rendered=native.DISPLAY_NOTICE
         controls=[{'id':'button:1','label':'确认','input':'click'},
                   {'id':'control_hints:2','label':'操作提示','input':'click'}]
         def state(resource,light=False):
@@ -332,7 +333,7 @@ class VisitProjection(unittest.TestCase):
         self.assertEqual(opt['after']['cash'],550)
         self.assertEqual(self.stage.project()[0]['modal']['kind'],'unclassified_native_confirmation')
         self.assertFalse(self.options('ack_display_notice')) # Never press an arbitrary “confirm”.
-        rendered=live.DISPLAY_NOTICE
+        rendered=native.DISPLAY_NOTICE
         controls.append({'id':'button:3','label':'确认','input':'click'})
         self.assertFalse(self.options('ack_display_notice'))
 

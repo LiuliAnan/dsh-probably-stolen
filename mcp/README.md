@@ -1,6 +1,6 @@
 # 深空当铺 MCP · 本地知识库与验收
 
-本目录是 AI 仓库内的独立 Python 包。DSH 原生 `/pawnshop` 的安装和使用以[原生 Skill 使用说明](../NATIVE-SKILL.zh-CN.md)为准。下文的 MCP 服务及本机自动路线是独立/历史入口，**不是**当前 DSH Skill 的模型调度方式。下文提到的「项目根目录」指本目录（包含 `pyproject.toml`）。
+本目录是 AI 仓库内的独立 Python 包。当前宿主通用的 Skill MCP 请见 [仓库首页](../README.md)。下文保留历史只读 MCP 与本机自动路线；其 stdio 入口现在叫 `pawnshop-legacy-mcp`，与现行 `pawnshop-mcp` 不同。「项目根目录」在下列历史命令中指本目录，依赖包从上一层仓库根安装。
 
 这是独立于 APIbridge Mod 的 Python 项目。目标是用本地 Wiki 给策略提供可追溯的知识，用 APIbridge 给策略提供现场状态，并分阶段验证原版自主经营到现金买断。**0.1.0 已实现检索、只读观察、干跑建议、证据校验，以及本地命名测试档的零售进销、首周与买断终点探针，以及原版水商开局净水成交；尚未完成无注资自主通关。**
 
@@ -18,7 +18,7 @@ Windows Python 3.11+，SQLite 需含 FTS5。以下命令从项目根目录执行
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m pip install -e ..
 Copy-Item config.example.json config.json  # 首次配置，已有文件不要覆盖
 .\.venv\Scripts\python.exe -X utf8 -m pawnshop_mcp.cli index
 .\.venv\Scripts\python.exe -X utf8 -m pawnshop_mcp.cli search '房东 现金买断 房契'

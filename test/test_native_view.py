@@ -6,8 +6,8 @@ import tempfile
 import unittest
 
 REPO=Path(__file__).resolve().parents[1]
-VIEW=run_path(str(REPO/'bridge'/'native_view.py'))
-PREPARE=run_path(str(REPO/'scripts'/'prepare-native-skill.py'))['prepare']
+VIEW=run_path(str(REPO/'pawnshop_skill_mcp'/'native_view.py'))
+PREPARE=run_path(str(REPO/'integrations'/'dsh'/'prepare-native-skill.py'))['prepare']
 REF='i-'+'1'*12
 
 
@@ -60,7 +60,7 @@ class ModelView(unittest.TestCase):
         self.assertEqual(d(snapshot,'obs-7','counter','opaque-token',1)['code'],'invalid_observation_detail')
 
     def test_compact_clipped_display_is_recovered_only_against_local_audit(self):
-        verify=run_path(str(REPO/'scripts'/'verify-native-skill.py'))['recover_clipped_action']
+        verify=run_path(str(REPO/'integrations'/'dsh'/'verify-native-skill.py'))['recover_clipped_action']
         dispatch='act-'+'1'*32
         snapshot={'options':[{'option_id':f'stage_for_quote:{i}', 'label':'报价'} for i in range(150)]}
         outcome={'status':'verified','kind':'close_trade','after':{'cash':100}}
@@ -85,7 +85,15 @@ class ModelView(unittest.TestCase):
             for qa in (False,True):
                 overlay=root/f'{qa}.json'
                 PREPARE(Path(sys.executable),cfg,root/'skills',overlay,qa_default_model=qa)
-                rows={x['id']:x for x in json.loads(overlay.read_text(encoding='utf-8')) if 'id' in x}
+                patch=json.loads(overlay.read_text(encoding='utf-8'))
+                server=patch[0]['insert'][0]['config']
+                self.assertEqual(server['serverName'],'pawnshop')
+                self.assertEqual(server['args'][:8],['-I','-X','utf8','-m','pawnshop_skill_mcp.skill_mcp','serve','--config',str(cfg)])
+                canonical=(REPO/'skills'/'pawnshop'/'SKILL.md').read_text(encoding='utf-8')
+                installed=(root/'skills'/'pawnshop'/'SKILL.md').read_text(encoding='utf-8')
+                self.assertEqual(installed.split('\n---\n',1)[1],canonical.split('\n---\n',1)[1])
+                self.assertIn('disable-model-invocation: true',installed)
+                rows={x['id']:x for x in patch if 'id' in x}
                 if not qa:
                     self.assertEqual(rows,{})
                     continue

@@ -6,7 +6,7 @@ import unittest
 
 
 REPO=Path(__file__).resolve().parents[1]
-REPORT=run_path(str(REPO/'scripts'/'verify-native-skill.py'))
+REPORT=run_path(str(REPO/'integrations'/'dsh'/'verify-native-skill.py'))
 
 
 class SkillReview(unittest.TestCase):
@@ -246,7 +246,7 @@ class SkillReview(unittest.TestCase):
             put('control/skill-claim.json',{'scope':scope,'lease_id':'claim'}); put('control/STOP.json',{})
             events=[{'type':'session','id':'session-qa','delegationDepth':0},
                 {'type':'user/message','data':{'source':{'kind':'skill-invocation','name':'pawnshop','form':'instructions'}}}]
-            model=json.loads((REPO/'reference'/'native-model-route.json').read_text(encoding='utf-8'))
+            model=json.loads((REPO/'integrations'/'dsh'/'model-route.json').read_text(encoding='utf-8'))
             put('overlay.json',[{'id':'agent-default-model','config':model}])
             def call(step, tool, args, out):
                 cid=f'call-{step}'; evt={'step':step}
@@ -291,7 +291,7 @@ class SkillReview(unittest.TestCase):
             j=root/'sessions/synthetic.jsonl'; j.parent.mkdir(); j.write_text('\n'.join(json.dumps(e) for e in events),encoding='utf-8')
             review=REPORT['summarize'](root)
             self.assertEqual(review['model'],model)
-            legacy=json.loads((REPO/'reference'/'model-route.json').read_text(encoding='utf-8'))
+            legacy=json.loads((REPO/'integrations'/'dsh'/'legacy'/'reference'/'model-route.json').read_text(encoding='utf-8'))
             put('overlay.json',[{'id':'agent-default-model','config':legacy}])
             with self.assertRaisesRegex(AssertionError,'unexpected host model route'):
                 REPORT['summarize'](root)

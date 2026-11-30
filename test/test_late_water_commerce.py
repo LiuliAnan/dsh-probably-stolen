@@ -4,7 +4,7 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
 from late_water_commerce import LateWaterCommerce, JACKSON, scanner_budget, power_investment, cell_offer_cap, power_retry_candidate, power_retry_ready
 from operating_policy import DEFAULT
 from keeper_route import ShopkeeperShift

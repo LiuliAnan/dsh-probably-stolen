@@ -2,7 +2,7 @@ import importlib.util
 from pathlib import Path
 import unittest
 
-spec = importlib.util.spec_from_file_location('pawnshop_observe',Path(__file__).resolve().parents[1]/'bridge'/'observe.py')
+spec = importlib.util.spec_from_file_location('pawnshop_observe',Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'/'observe.py')
 observe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(observe)
 ITEM='instance:'+'a'*32+':12'

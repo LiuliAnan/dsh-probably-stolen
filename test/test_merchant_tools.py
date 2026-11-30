@@ -8,10 +8,10 @@ import unittest
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'bridge'))
-from item_prices import catalog, lookup_price, match
-from merchant_tools import BARGAIN_SOURCE, MerchantTools, magnifier_facts
-from model_actions import ModelShift, item_ref
+sys.path.insert(0, str(ROOT / 'integrations' / 'dsh' / 'legacy' / 'bridge'))
+from pawnshop_skill_mcp.item_prices import catalog, lookup_price, match
+from pawnshop_skill_mcp.merchant_tools import BARGAIN_SOURCE, MerchantTools, magnifier_facts
+from pawnshop_skill_mcp.native_actions import NativeShift as ModelShift, item_ref
 from pawnshop_mcp.shift import Review
 
 

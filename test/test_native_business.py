@@ -4,10 +4,12 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'bridge'))
-from model_actions import ModelShift, item_ref, exact_pre_callback_rejection, write, Review, display_credit_after
-from production_options import ProductionOptions, PURIFIER
-from trade_evidence import budget_blocked_item, BUDGET_REFUSAL
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'integrations'/'dsh'/'legacy'/'bridge'))
+from pawnshop_skill_mcp.native_actions import NativeShift as ModelShift, item_ref, exact_pre_callback_rejection, Review
+from pawnshop_skill_mcp.authorization import write
+from pawnshop_skill_mcp.native_actions import display_credit_after
+from pawnshop_skill_mcp.production_options import ProductionOptions, PURIFIER
+from pawnshop_skill_mcp.trade_evidence import budget_blocked_item, BUDGET_REFUSAL
 
 
 def row(iid,label,container='stock'):
@@ -174,7 +176,7 @@ class FixtureVersion(unittest.TestCase):
 
 class ShowcaseCapacity(unittest.TestCase):
     def test_only_the_original_stock_capacity_rejection_can_refresh(self):
-        from showcase_evidence import ERROR, REFRESH
+        from pawnshop_skill_mcp.showcase_evidence import ERROR, REFRESH
         scope={'session_id':'session','slot_id':423}
         op='showcase.move'
         args={'action':'stock','item_id':'bucket','item_token':'exact','count':1,'container_id':'shelf'}

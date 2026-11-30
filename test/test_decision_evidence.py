@@ -2,7 +2,7 @@ from pathlib import Path
 from runpy import run_path
 import unittest
 
-E=run_path(str(Path(__file__).resolve().parents[1]/'bridge'/'decision_evidence.py'))
+E=run_path(str(Path(__file__).resolve().parents[1]/'pawnshop_skill_mcp'/'decision_evidence.py'))
 
 
 class DecisionEvidence(unittest.TestCase):
