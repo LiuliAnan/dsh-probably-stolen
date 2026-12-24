@@ -1,10 +1,16 @@
 # 深空当铺 · APIbridge + 水商 Skill + MCP
 
+This Python MCP server connects an agent to a running game of Probably Stolen. The agent can look up rules, inspect the current state and request an action. The bridge then reads the result back from Unity. If a trade cannot be confirmed, the agent pauses for review.
+
+[Gameplay skill](skills/pawnshop/SKILL.md) · [Unity bridge source](https://github.com/LiuliAnan/probably-stolen-apibridge) · [Measurements and design notes](https://liulianan.github.io/#agent)
+
+## 组件与使用方式
+
 **同一套水商 Skill 和 MCP 可以接入 Codex、Claude Code、DSH，或其他支持 stdio MCP 的 AI 宿主。** 安装核心不需要 DSH、Node.js、模型 API 密钥或另一套代理。
 
 | 组件 | 职责 |
 | --- | --- |
-| **APIbridge Mod**（独立私有仓库 `LiuliAnan/probably-stolen-apibridge`） | 在游戏内读取可见状态并执行原版输入；受控游玩目前核验已安装的 0.17.8 构建。此仓库不安装或更新 DLL。 |
+| **APIbridge Mod**（[独立仓库](https://github.com/LiuliAnan/probably-stolen-apibridge)，公开快照版本与实测构建可能不同） | 在游戏内读取可见状态并执行原版输入；受控游玩目前核验已安装的 0.17.8 构建。此仓库不安装或更新 DLL。 |
 | **[水商 Skill](skills/pawnshop/SKILL.md)** | 告诉宿主模型怎么经营、什么时候查资料、如何解释报价和回执。选货、议价、净化、试纸预算、摆柜和关店由宿主模型决定。 |
 | **`pawnshop` MCP** | `lookup` 查规则/攻略/API/价目表；`observe` 读当前现场并签发新票据；`act` 仅执行指定的一项原版操作并核验回执。Python 不接模型、不自动选择操作。 |
 | **宿主适配** | [Codex / Claude Code](integrations/README.md) 用标准 stdio。只有[可选 DSH 适配](integrations/dsh/README.md) 处理 `/pawnshop`、4Router、DSH 上下文压缩和会话复盘。 |
